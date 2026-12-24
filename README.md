@@ -18,7 +18,7 @@ Two years of sales from a retailer's old system (1,067,371 rows of CSV exports) 
 | Revenue error found and fixed | C$1.2M of refunded fees had been counted as lost sales ([decision 14](docs/decisions.md#14-finding-fee-reversals-were-counted-as-lost-product-sales-fixed)) |
 | Forecast accuracy | 2011 revenue predicted within 1.9% (backtest) |
 | Time per run | About 2 to 4 minutes on serverless compute, started automatically when files land |
-| Tests | 23 unit and integration tests on every push |
+| Tests | 25 unit and integration tests on every push |
 
 ## The problem
 
