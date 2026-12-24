@@ -1,0 +1,190 @@
+/// ops.dq_results for the latest pipeline run.
+table 'Quality Checks'
+	lineageTag: 5adb7588-b134-452b-a52b-fa391a487f55
+
+	/// Quality checks in the latest run.
+	measure 'Checks Run' = COUNTROWS ( 'Quality Checks' ) + 0
+		formatString: #,0
+		lineageTag: a5066ab8-e46a-4960-b389-fa82b8ce0617
+
+	/// Checks that passed.
+	measure 'Checks Passed' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = TRUE () ) + 0
+		formatString: #,0
+		lineageTag: 9a2ee955-3ae5-4803-97dc-256695a8e2d9
+
+	/// Failed checks that warn but do not block publishing.
+	measure Warnings = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE (), 'Quality Checks'[Severity] = "warn" ) + 0
+		formatString: #,0
+		lineageTag: d94b7eb2-e773-401b-a712-59da6827be59
+
+	/// Failed checks that stop publishing. Should always be 0 on a published run.
+	measure 'Blocking Failures' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE (), 'Quality Checks'[Severity] = "error" ) + 0
+		formatString: #,0
+		lineageTag: 86573766-47fa-4b81-a7b4-00219179f6ab
+
+	/// Chart title summarising the latest quality gate in plain words.
+	measure 'Title Quality' =
+			VAR Items = [Items To Review]
+			VAR Failed = [Blocking Failures]
+			RETURN IF ( Failed = 0, "Every critical check passed. ", Failed & IF ( Failed = 1, " critical check failed. ", " critical checks failed. " ) ) & IF ( Items = 0, "Nothing needs review.", Items & IF ( Items = 1, " item needs", " items need" ) & " a look." )
+		displayFolder: Titles
+		lineageTag: 50bc783d-f703-4cc9-b52e-5936876a2bdc
+
+	/// Plain verdict: the pipeline only publishes when every critical check passes.
+	measure 'Data Status' = IF ( [Blocking Failures] = 0, "Ready to use", "On hold" )
+		lineageTag: 5efb06fd-324f-42bc-b9e6-16e245455cf2
+
+	/// Critical (publish-blocking) checks passed, as text such as 20 of 20.
+	measure 'Critical Checks Passed' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Severity] = "error", 'Quality Checks'[Passed] = TRUE () ) + 0 & " of " & CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Severity] = "error" ) + 0
+		lineageTag: 056ab909-be9c-4647-8384-3503c37bcb9f
+
+	/// Checks that did not pass and need a person to look.
+	measure 'Items To Review' = [Warnings] + [Blocking Failures]
+		formatString: #,0
+		lineageTag: 8aeca371-f01c-4c26-9bd2-66f171755700
+
+	/// Share of source rows that ended up in a known place (clean, set aside or duplicate).
+	measure 'Source Rows Accounted For' =
+			VAR RowsSeen = CALCULATE ( MAX ( 'Quality Checks'[Observed] ), 'Quality Checks'[Check] = "migration:bronze_accounted_for" )
+			VAR RowsExpected = CALCULATE ( MAX ( 'Quality Checks'[Expected] ), 'Quality Checks'[Check] = "migration:bronze_accounted_for" )
+			RETURN DIVIDE ( VALUE ( SUBSTITUTE ( RowsSeen, ",", "" ) ), VALUE ( SUBSTITUTE ( RowsExpected, ",", "" ) ) )
+		formatString: 0%
+		lineageTag: 2b39d981-557e-428d-8a25-3c3ccd432694
+
+	/// Passed checks, blank when none (for charts).
+	measure 'Passed Checks' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = TRUE () )
+		formatString: #,0
+		lineageTag: c2b03c1d-686c-416a-85e8-5d900fed9008
+
+	/// Checks that did not pass, blank when none (for charts).
+	measure 'Checks To Review' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE () )
+		formatString: #,0
+		lineageTag: e14a0e06-ec99-43ee-8946-9fc7f3c6b53a
+
+	/// Table title with the time of the latest run.
+	measure 'Title Quality Detail' = "What we checked on " & FORMAT ( MAX ( 'Quality Checks'[Checked At] ), "d mmm yyyy, h:mm AM/PM" ) & " UTC"
+		displayFolder: Titles
+		lineageTag: 43bea13b-af6a-4921-8bc2-8919fb912595
+
+	column 'Run ID'
+		dataType: string
+		lineageTag: 84871984-a26b-49e2-bc46-24c8ad4be666
+		summarizeBy: none
+		sourceColumn: Run ID
+
+	column Check
+		dataType: string
+		lineageTag: ea4cfc57-07b2-4c6b-a354-7086adab8b7f
+		summarizeBy: none
+		sourceColumn: Check
+
+	column Table
+		dataType: string
+		lineageTag: 137cbe68-9232-4468-9f96-4c1502b78ba0
+		summarizeBy: none
+		sourceColumn: Table
+
+	column Severity
+		dataType: string
+		lineageTag: defce27e-6787-459c-ac85-b700bbe253d0
+		summarizeBy: none
+		sourceColumn: Severity
+
+	column Passed
+		dataType: boolean
+		lineageTag: be144488-4f27-45c9-8e5f-286ca6469656
+		summarizeBy: none
+		sourceColumn: Passed
+
+	column Description
+		dataType: string
+		lineageTag: 0b4c7ebc-3423-4de7-aa74-d245eb8dde01
+		summarizeBy: none
+		sourceColumn: Description
+
+	column Observed
+		dataType: string
+		lineageTag: 4e24cd6c-d701-4491-a73d-8469a51f3791
+		summarizeBy: none
+		sourceColumn: Observed
+
+	column Expected
+		dataType: string
+		lineageTag: 4d59fa58-ba12-4a7e-a8c6-8435c76e07cb
+		summarizeBy: none
+		sourceColumn: Expected
+
+	column 'Checked At'
+		dataType: dateTime
+		formatString: yyyy-mm-dd hh:nn
+		lineageTag: 5e4297df-a2dd-4ca0-bfd6-c8290ccf90cb
+		summarizeBy: none
+		sourceColumn: Checked At
+
+	column Area
+		dataType: string
+		lineageTag: 271ed6c2-8481-4db5-a295-d4d20c6192d8
+		summarizeBy: none
+		sourceColumn: Area
+		sortByColumn: 'Area Order'
+
+	column 'Area Order'
+		dataType: double
+		isHidden
+		formatString: 0
+		lineageTag: 9b0d0ae2-bec0-40d5-aaf4-e37f2776e331
+		summarizeBy: sum
+		sourceColumn: Area Order
+
+		annotation SummarizationSetBy = Automatic
+
+	column 'What We Checked'
+		dataType: string
+		lineageTag: 499bbb0f-6af1-4881-8285-3511b77b676c
+		summarizeBy: none
+		sourceColumn: What We Checked
+
+	column Result
+		dataType: string
+		lineageTag: a468ea22-63b2-4180-828d-f5de81f4948b
+		summarizeBy: none
+		sourceColumn: Result
+
+	column Status
+		dataType: string
+		lineageTag: 9b1ae7e3-62bf-4326-9df1-eb8aa4924625
+		summarizeBy: none
+		sourceColumn: Status
+		sortByColumn: 'Status Order'
+
+	column 'Status Order'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 70cebe2c-23a5-4246-846e-50cb836246d9
+		summarizeBy: none
+		sourceColumn: Status Order
+
+	partition 'Quality Checks' = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\quality_checks.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Kept = Table.SelectColumns(Promoted, {"run_id", "check_name", "table_name", "severity", "passed", "description", "observed", "expected", "checked_at"}),
+				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
+				    Renamed = Table.RenameColumns(Blanks, {{"run_id", "Run ID"}, {"check_name", "Check"}, {"table_name", "Table"}, {"severity", "Severity"}, {"passed", "Passed"}, {"description", "Description"}, {"observed", "Observed"}, {"expected", "Expected"}, {"checked_at", "Checked At"}}),
+				    Typed = Table.TransformColumnTypes(Renamed, {{"Run ID", type text}, {"Check", type text}, {"Table", type text}, {"Severity", type text}, {"Passed", type logical}, {"Description", type text}, {"Observed", type text}, {"Expected", type text}, {"Checked At", type datetime}}, "en-US"),
+				    Labels = #table(type table [Key = text, Area = text, #"Area Order" = Int64.Type, #"What We Checked" = text, PassText = text, FailText = text], {{"migration:source_to_bronze", "Every row arrived", 1, "All rows in the source files were loaded", "{observed} of {expected} rows loaded", "Only {observed} of {expected} rows loaded"}, {"migration:bronze_accounted_for", "Every row arrived", 1, "Every loaded row is accounted for: clean, set aside or duplicate", "{observed} of {expected} rows accounted for", "{observed} of {expected} rows accounted for"}, {"share:quarantined", "Every row arrived", 1, "Rows set aside as unreadable stay under 2%", "{observed} set aside", "{observed} set aside, over the 2% limit"}, {"reconcile:row_count", "Totals add up", 2, "The report has one row per clean sales line", "{observed} rows on both sides", "{observed} rows, expected {expected}"}, {"reconcile:total_amount", "Totals add up", 2, "Sales total matches the cleaned data to the cent", "£{observed} on both sides", "£{observed}, expected £{expected}"}, {"reconcile:monthly_revenue", "Totals add up", 2, "Monthly totals add up to the sales total (pounds)", "£{observed} on both sides", "£{observed}, expected £{expected}"}, {"reconcile:monthly_revenue_cad", "Totals add up", 2, "Monthly totals add up in Canadian dollars", "CAD ${observed} on both sides", "CAD ${observed}, expected CAD ${expected}"}, {"not_null:invoice", "No missing values", 3, "Every sale has an invoice number", "None missing", "{observed} missing"}, {"not_null:invoice_ts", "No missing values", 3, "Every sale has a date and time", "None missing", "{observed} missing"}, {"not_null:stock_code", "No missing values", 3, "Every sale has a product code", "None missing", "{observed} missing"}, {"not_null:quantity", "No missing values", 3, "Every sale has a quantity", "None missing", "{observed} missing"}, {"not_null:unit_price", "No missing values", 3, "Every sale has a price", "None missing", "{observed} missing"}, {"not_null:country", "No missing values", 3, "Every sale has a country", "None missing", "{observed} missing"}, {"share:no_customer_id", "No missing values", 3, "Guest checkouts (no customer ID) stay under 30%", "{observed}", "{observed}, over the 30% limit"}, {"foreign_key:customer_id", "Links and duplicates", 4, "Every sale links to a known customer", "No broken links", "{observed}"}, {"foreign_key:stock_code", "Links and duplicates", 4, "Every sale links to a known product", "No broken links", "{observed}"}, {"foreign_key:date_key", "Links and duplicates", 4, "Every sale links to a known date", "No broken links", "{observed}"}, {"unique:customer_id", "Links and duplicates", 4, "No customer is listed twice", "No duplicates", "{observed}"}, {"unique:stock_code", "Links and duplicates", 4, "No product is listed twice", "No duplicates", "{observed}"}, {"unique:date_key", "Links and duplicates", 4, "No date is listed twice", "No duplicates", "{observed}"}, {"accepted_values:line_type", "Valid values", 5, "Every line is a sale, cancellation, adjustment or other charge", "No unknown types", "{observed}"}, {"schema:no_rescued_data", "Valid values", 5, "Source files still have the agreed columns", "No changes found", "{observed} with unexpected columns"}, {"fx:every_line_has_cad", "Currency conversion", 6, "Every sale has a pound-to-dollar rate for its month", "All lines converted", "{observed} not converted"}, {"forecast:backtest_error", "Forecast accuracy", 7, "Forecast error on past months stays under 20%", "{observed} average error", "{observed} average error, over the 20% limit"}, {"outlier:sale_line_over_25k", "Unusual orders", 8, "Very large single orders (over £25K) are either cancelled or reviewed", "{observed}", "{observed}. Check the open ones before month-end"}}),
+				    Joined = Table.NestedJoin(Typed, {"Check"}, Labels, {"Key"}, "L", JoinKind.LeftOuter),
+				    Expanded = Table.ExpandTableColumn(Joined, "L", {"Area", "Area Order", "What We Checked", "PassText", "FailText"}),
+				    Filled = Table.ReplaceValue(Table.ReplaceValue(Expanded, null, "Other checks", Replacer.ReplaceValue, {"Area"}), null, 99, Replacer.ReplaceValue, {"Area Order"}),
+				    Described = Table.AddColumn(Filled, "What We Checked 2", each if [What We Checked] = null then [Description] else [What We Checked], type text),
+				    Swapped = Table.RenameColumns(Table.RemoveColumns(Described, {"What We Checked"}), {{"What We Checked 2", "What We Checked"}}),
+				    WithResult = Table.AddColumn(Swapped, "Result", each Text.Replace(Text.Replace(if [Passed] then (if [PassText] = null then "Passed" else [PassText]) else (if [FailText] = null then [Observed] else [FailText]), "{observed}", [Observed] ?? ""), "{expected}", [Expected] ?? ""), type text),
+				    WithStatus = Table.AddColumn(WithResult, "Status", each if [Passed] then "✓ Passed" else if [Severity] = "warn" then "⚠ Review" else "✕ Failed", type text),
+				    WithOrder = Table.AddColumn(WithStatus, "Status Order", each if [Passed] then 3 else if [Severity] = "warn" then 2 else 1, Int64.Type),
+				    Final = Table.RemoveColumns(WithOrder, {"PassText", "FailText"})
+				in
+				    Final
+

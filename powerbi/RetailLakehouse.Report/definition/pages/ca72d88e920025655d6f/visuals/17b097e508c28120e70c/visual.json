@@ -1,0 +1,80 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "17b097e508c28120e70c",
+  "position": {
+    "x": 24,
+    "y": 120,
+    "z": 2000,
+    "height": 110,
+    "width": 1232,
+    "tabOrder": 2000
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Quality Checks"
+                    }
+                  },
+                  "Property": "Data Status"
+                }
+              },
+              "queryRef": "Quality Checks.Data Status",
+              "nativeQueryRef": "Data Status"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Quality Checks"
+                    }
+                  },
+                  "Property": "Critical Checks Passed"
+                }
+              },
+              "queryRef": "Quality Checks.Critical Checks Passed",
+              "nativeQueryRef": "Critical Checks Passed"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Quality Checks"
+                    }
+                  },
+                  "Property": "Items To Review"
+                }
+              },
+              "queryRef": "Quality Checks.Items To Review",
+              "nativeQueryRef": "Items To Review"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Quality Checks"
+                    }
+                  },
+                  "Property": "Source Rows Accounted For"
+                }
+              },
+              "queryRef": "Quality Checks.Source Rows Accounted For",
+              "nativeQueryRef": "Source Rows Accounted For"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

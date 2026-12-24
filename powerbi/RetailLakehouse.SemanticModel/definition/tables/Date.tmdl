@@ -1,0 +1,65 @@
+/// Calendar covering the sales history, used to slice Daily Sales by month and year.
+table Date
+	lineageTag: ba33f6b2-2177-4925-a0db-5958e405b527
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		lineageTag: da129c53-0392-4f17-a191-b7fe625ef275
+		summarizeBy: none
+		sourceColumn: Date
+
+	column Year
+		dataType: int64
+		formatString: 0
+		lineageTag: d5bb8284-c988-4781-bcf7-36b26d3a17a5
+		summarizeBy: none
+		sourceColumn: Year
+
+	column 'Year Label'
+		dataType: string
+		lineageTag: 233d6166-3aa9-4a4a-8c0f-e3000b9e1fb1
+		summarizeBy: none
+		sourceColumn: Year Label
+
+	column 'Month Number'
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 75c8cd7c-a99d-4aa0-85dd-d6a209cc2988
+		summarizeBy: none
+		sourceColumn: Month Number
+
+	column 'Month Name'
+		dataType: string
+		lineageTag: 9f1b35e3-8e1a-469d-9668-25e86eccff58
+		summarizeBy: none
+		sourceColumn: Month Name
+		sortByColumn: 'Month Number'
+
+	column 'Month Start'
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: b63c41ff-d6f7-42aa-bd40-37573dae2044
+		summarizeBy: none
+		sourceColumn: Month Start
+
+	partition Date = m
+		mode: import
+		source =
+				let
+				    StartDate = #date(2009, 12, 1),
+				    EndDate = #date(2011, 12, 31),
+				    Dates = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+				    Base = Table.FromList(Dates, Splitter.SplitByNothing(), {"Date"}),
+				    Typed = Table.TransformColumnTypes(Base, {{"Date", type date}}),
+				    WithYear = Table.AddColumn(Typed, "Year", each Date.Year([Date]), Int64.Type),
+				    WithLabel = Table.AddColumn(WithYear, "Year Label", each Text.From([Year]), type text),
+				    WithMonth = Table.AddColumn(WithLabel, "Month Number", each Date.Month([Date]), Int64.Type),
+				    WithName = Table.AddColumn(WithMonth, "Month Name", each Date.ToText([Date], "MMM", "en-US"), type text),
+				    WithStart = Table.AddColumn(WithName, "Month Start", each Date.StartOfMonth([Date]), type date)
+				in
+				    WithStart
+

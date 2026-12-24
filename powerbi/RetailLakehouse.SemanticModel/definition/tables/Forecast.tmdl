@@ -1,0 +1,113 @@
+/// gold.mart_revenue_forecast: seasonal naive forecast (same month last year) with its backtest.
+table Forecast
+	lineageTag: 3da791d6-0f7e-4f8b-b49a-3c8263e46475
+
+	/// Actual net product revenue for backtest months.
+	measure Actual = SUM ( Forecast[Actual CAD] )
+		formatString: \C\A\D \$#,0
+		lineageTag: 92f2bcbf-37d0-4777-8415-257291abc5a1
+
+	/// Forecast net product revenue.
+	measure 'Forecast Value' = SUM ( Forecast[Forecast CAD] )
+		formatString: \C\A\D \$#,0
+		lineageTag: 951c3fdc-7fec-4721-8a18-4709edb78688
+
+	/// Forecast minus the backtest error.
+	measure 'Forecast Low' = SUM ( Forecast[Low CAD] )
+		formatString: \C\A\D \$#,0
+		lineageTag: 6b8963ec-84df-428d-8e92-73f96702ee90
+
+	/// Forecast plus the backtest error.
+	measure 'Forecast High' = SUM ( Forecast[High CAD] )
+		formatString: \C\A\D \$#,0
+		lineageTag: 60b375ac-c8d2-4bee-86d9-72b399392236
+
+	/// Total forecast for the 12 months after the data ends.
+	measure 'Next 12 Months Forecast' = CALCULATE ( SUM ( Forecast[Forecast CAD] ), Forecast[Row Type] = "forecast" )
+		formatString: \C\A\D \$#,0.0
+		lineageTag: 5dcccc67-1d16-4da6-be81-a898daac2802
+
+	/// Mean absolute percentage error when the model predicted months we already had.
+	measure 'Backtest Error' = MAX ( Forecast[Backtest MAPE] )
+		formatString: 0.0%
+		lineageTag: 2db08c08-0345-4904-900f-eae3870c0030
+
+	/// Chart title with the forecast total and its error band.
+	measure 'Title Forecast' = "Next 12 months: CAD $" & FORMAT ( [Next 12 Months Forecast] / 1000000, "0.0" ) & "M forecast, with a " & FORMAT ( [Backtest Error], "0.0%" ) & " backtest error band"
+		displayFolder: Titles
+		lineageTag: b45af059-432b-4970-9136-bbf259b78bcc
+
+	column Month
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: b8684f91-805c-4d76-a425-c20b6a88f2d2
+		summarizeBy: none
+		sourceColumn: Month
+
+	column 'Row Type'
+		dataType: string
+		lineageTag: 73718f17-1d5e-4f63-a7a0-37aba053a70b
+		summarizeBy: none
+		sourceColumn: Row Type
+
+	column 'Actual CAD'
+		dataType: double
+		formatString: \C\A\D \$#,0
+		lineageTag: 92e22f1e-8870-4f38-b120-a82ad0814259
+		summarizeBy: none
+		sourceColumn: Actual CAD
+
+	column 'Forecast CAD'
+		dataType: double
+		formatString: \C\A\D \$#,0
+		lineageTag: 016be3ab-2671-40f0-af88-70b8fadc1d60
+		summarizeBy: none
+		sourceColumn: Forecast CAD
+
+	column 'Low CAD'
+		dataType: double
+		formatString: \C\A\D \$#,0
+		lineageTag: e1116be9-b495-40bc-ad82-94d1bd257e7d
+		summarizeBy: none
+		sourceColumn: Low CAD
+
+	column 'High CAD'
+		dataType: double
+		formatString: \C\A\D \$#,0
+		lineageTag: 42f35e3f-faf7-4534-9bc9-04d8fbbb3912
+		summarizeBy: none
+		sourceColumn: High CAD
+
+	column 'Error Pct'
+		dataType: double
+		formatString: 0.0%
+		lineageTag: f7168bd2-f299-4c9f-b6e1-f7a5f5d2271e
+		summarizeBy: none
+		sourceColumn: Error Pct
+
+	column Model
+		dataType: string
+		lineageTag: 1b7e11d9-c6e8-4f63-b93b-9fe6a3cd4aec
+		summarizeBy: none
+		sourceColumn: Model
+
+	column 'Backtest MAPE'
+		dataType: double
+		formatString: 0.0%
+		lineageTag: ed6700c3-dd65-4ffc-a1ff-a90b122108cb
+		summarizeBy: none
+		sourceColumn: Backtest MAPE
+
+	partition Forecast = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\revenue_forecast.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Kept = Table.SelectColumns(Promoted, {"month", "row_type", "actual_cad", "forecast_cad", "low_cad", "high_cad", "error_pct", "model", "backtest_mape"}),
+				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
+				    Renamed = Table.RenameColumns(Blanks, {{"month", "Month"}, {"row_type", "Row Type"}, {"actual_cad", "Actual CAD"}, {"forecast_cad", "Forecast CAD"}, {"low_cad", "Low CAD"}, {"high_cad", "High CAD"}, {"error_pct", "Error Pct"}, {"model", "Model"}, {"backtest_mape", "Backtest MAPE"}}),
+				    Typed = Table.TransformColumnTypes(Renamed, {{"Month", type date}, {"Row Type", type text}, {"Actual CAD", type number}, {"Forecast CAD", type number}, {"Low CAD", type number}, {"High CAD", type number}, {"Error Pct", type number}, {"Model", type text}, {"Backtest MAPE", type number}}, "en-US")
+				in
+				    Typed
+

@@ -1,0 +1,4 @@
+relationship d8508da022da6a4fee75
+	fromColumn: 'Daily Sales'.'Sale Date'
+	toColumn: Date.Date
+

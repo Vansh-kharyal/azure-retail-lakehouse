@@ -1,0 +1,6 @@
+/// Folder that holds the CSV exports (powerbi/data in the repo). Change it under Transform data > Edit parameters.
+expression DataFolder = "C:\Users\khary\Downloads\Job2026\github\azure-retail-lakehouse\powerbi\data" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: e44f29d1-9b18-4db6-aefb-49159f009c80
+
+	annotation PBI_ResultType = Text
+

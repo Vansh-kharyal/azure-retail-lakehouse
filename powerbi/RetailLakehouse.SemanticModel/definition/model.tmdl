@@ -1,0 +1,24 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-CA
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["Daily Sales","Monthly Revenue","Forecast","Customers","Cohort Retention","Products","Quality Checks","Date","DataFolder"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table 'Daily Sales'
+ref table 'Monthly Revenue'
+ref table Forecast
+ref table Customers
+ref table 'Cohort Retention'
+ref table Products
+ref table 'Quality Checks'
+ref table Date
+

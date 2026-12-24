@@ -1,0 +1,52 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.16.0/schema.json",
+  "name": "df71029d8bf9a49e2f7c",
+  "position": {
+    "x": 24,
+    "y": 120,
+    "z": 1000,
+    "height": 110,
+    "width": 1232,
+    "tabOrder": 1000
+  },
+  "visual": {
+    "visualType": "cardVisual",
+    "query": {
+      "queryState": {
+        "Data": {
+          "projections": [
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Forecast"
+                    }
+                  },
+                  "Property": "Next 12 Months Forecast"
+                }
+              },
+              "queryRef": "Forecast.Next 12 Months Forecast",
+              "nativeQueryRef": "Next 12 Months Forecast"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Forecast"
+                    }
+                  },
+                  "Property": "Backtest Error"
+                }
+              },
+              "queryRef": "Forecast.Backtest Error",
+              "nativeQueryRef": "Backtest Error"
+            }
+          ]
+        }
+      }
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

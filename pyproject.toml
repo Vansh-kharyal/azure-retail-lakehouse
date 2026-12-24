@@ -17,3 +17,6 @@ select = ["E", "F", "W", "I"]
 [tool.ruff.lint.per-file-ignores]
 # Notebooks use Databricks globals (spark, dbutils, display) and names from %run ./_common.
 "databricks/notebooks/*.py" = ["F821", "E402", "I001"]
+# The Power BI generator embeds TMDL (which must be indented with tabs) and keeps each DAX or
+# Power Query expression on one line, as Power BI Desktop shows it.
+"scripts/build_powerbi_project.py" = ["E101", "E501"]

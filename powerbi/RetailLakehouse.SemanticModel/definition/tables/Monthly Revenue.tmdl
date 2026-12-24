@@ -1,0 +1,79 @@
+/// gold.mart_monthly_revenue: the reconciled monthly totals.
+table 'Monthly Revenue'
+	lineageTag: b46c4014-606f-4257-9455-7e7d08ea7fb2
+
+	column Month
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: d8563670-d41f-4b51-8cb4-576654c7bb24
+		summarizeBy: none
+		sourceColumn: Month
+
+	column 'Gross Sales CAD'
+		dataType: decimal
+		formatString: \C\A\D \$#,0
+		lineageTag: 79f0f180-fd60-4b9f-b49c-618cf43bac0c
+		summarizeBy: none
+		sourceColumn: Gross Sales CAD
+
+	column 'Cancellations CAD'
+		dataType: decimal
+		formatString: \C\A\D \$#,0
+		lineageTag: 94324ac9-4d5a-4e6c-8ef1-f9a3195531df
+		summarizeBy: none
+		sourceColumn: Cancellations CAD
+
+	column 'Other Charges CAD'
+		dataType: decimal
+		formatString: \C\A\D \$#,0
+		lineageTag: 70a463d1-8fb3-47ce-afd9-227d5bc9185e
+		summarizeBy: none
+		sourceColumn: Other Charges CAD
+
+	column 'Net Product Revenue CAD'
+		dataType: decimal
+		formatString: \C\A\D \$#,0
+		lineageTag: 3ff96632-c09e-4688-b8a7-9ea9873daf42
+		summarizeBy: none
+		sourceColumn: Net Product Revenue CAD
+
+	column 'Monthly Orders'
+		dataType: int64
+		formatString: #,0
+		lineageTag: 9d1808ff-812e-47fe-8b50-77010b066e42
+		summarizeBy: none
+		sourceColumn: Monthly Orders
+
+	column 'Monthly Customers'
+		dataType: int64
+		formatString: #,0
+		lineageTag: 86886880-5538-4870-961f-dc6d8c1f061e
+		summarizeBy: none
+		sourceColumn: Monthly Customers
+
+	column 'GBP to CAD'
+		dataType: double
+		formatString: 0.0000
+		lineageTag: 90a38b85-1832-411f-8e1a-14645198bebd
+		summarizeBy: none
+		sourceColumn: GBP to CAD
+
+	column 'Partial Month'
+		dataType: boolean
+		lineageTag: 6f287904-9423-40ce-96a6-4e1e28ba366b
+		summarizeBy: none
+		sourceColumn: Partial Month
+
+	partition 'Monthly Revenue' = m
+		mode: import
+		source =
+				let
+				    Source = Csv.Document(File.Contents(DataFolder & "\monthly_revenue.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
+				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+				    Kept = Table.SelectColumns(Promoted, {"month", "gross_sales_cad", "cancellations_cad", "other_charges_cad", "net_product_revenue_cad", "orders", "customers", "fx_gbp_to_cad", "is_partial_month"}),
+				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
+				    Renamed = Table.RenameColumns(Blanks, {{"month", "Month"}, {"gross_sales_cad", "Gross Sales CAD"}, {"cancellations_cad", "Cancellations CAD"}, {"other_charges_cad", "Other Charges CAD"}, {"net_product_revenue_cad", "Net Product Revenue CAD"}, {"orders", "Monthly Orders"}, {"customers", "Monthly Customers"}, {"fx_gbp_to_cad", "GBP to CAD"}, {"is_partial_month", "Partial Month"}}),
+				    Typed = Table.TransformColumnTypes(Renamed, {{"Month", type date}, {"Gross Sales CAD", Currency.Type}, {"Cancellations CAD", Currency.Type}, {"Other Charges CAD", Currency.Type}, {"Net Product Revenue CAD", Currency.Type}, {"Monthly Orders", Int64.Type}, {"Monthly Customers", Int64.Type}, {"GBP to CAD", type number}, {"Partial Month", type logical}}, "en-US")
+				in
+				    Typed
+
