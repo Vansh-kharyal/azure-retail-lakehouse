@@ -82,7 +82,7 @@ Finance wants a 12-month revenue outlook. I backtested three methods on the same
 | SARIMA (1,0,0)(0,1,0)12 on log revenue | 7.0% |
 | Same month last year x average yearly growth | 8.6% |
 
-With only two years of monthly history there is one year to learn from, so the extra parameters of SARIMA add noise rather than skill, and the growth adjustment over-corrects. The simplest method wins, is easy to explain, and forecast the Jan to Nov 2011 total within 1.9%. Across every month with a year of history its average error is 10.8%, which sets the forecast range (`low_cad`, `high_cad`). A warning check (`forecast:backtest_error`) fires if that error goes above 20%. With a third year of data I would revisit SARIMA or a model with yearly seasonality and growth.
+With only two years of monthly history there is one year to learn from, so the extra parameters of SARIMA add noise rather than skill, and the growth adjustment over-corrects. The simplest method wins, is easy to explain, and forecast the Jan to Nov 2011 total within 1.9%. Across every month with a year of history (Dec 2010 to Nov 2011) its average error is 10.9%, which sets the forecast range (`low_cad`, `high_cad`). A warning check (`forecast:backtest_error`) fires if that error goes above 20%. With a third year of data I would revisit SARIMA or a model with yearly seasonality and growth.
 
 ## Next steps
 

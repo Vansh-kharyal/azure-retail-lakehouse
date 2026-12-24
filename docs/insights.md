@@ -13,6 +13,7 @@ Findings from the Gold layer after the full Azure run on Dec 23, 2026. Money is 
 | 5 | A few products drive sales | 20% of 4,738 products make 78% of gross sales | Protect stock of the top products; review the long tail before reordering |
 | 6 | Cancellations are steady, not rising | 2.5% (2010) and 2.3% (2011) once two keying mistakes are removed | No action on cancellations; add a check for very large order lines (done) |
 | 7 | One in seven dollars has no customer attached | C$4.1M (13.6%) is guest checkout | Offer a reason to sign up at checkout so these buyers can be reached |
+| 8 | Next year looks like this year | C$14.8M forecast for Dec 2011 to Nov 2012 (range C$13.2M to C$16.4M) | Budget on a flat year; plan upside only if the second-order goal in row 2 is met |
 
 ## 1. Revenue is concentrated in a small group of customers
 
@@ -72,6 +73,17 @@ An earlier version of this analysis counted refunded fees as cancellations, whic
 ## 7. Guest checkouts hide 13.6% of revenue
 
 C$4.1M of net product revenue has no customer ID, so it cannot be segmented, retained or won back. Even a small sign-up incentive at checkout would make part of it reachable.
+
+## 8. Twelve-month outlook
+
+`gold.mart_revenue_forecast` forecasts each of the next 12 months as the same month last year. That simple method beat SARIMA and a growth-adjusted version in a backtest ([decision 15](decisions.md)) and forecast the Jan to Nov 2011 total within 1.9%.
+
+| | Net product revenue |
+|---|---|
+| Forecast, Dec 2011 to Nov 2012 | C$14.8M |
+| Range (+/- the 10.9% average monthly backtest error) | C$13.2M to C$16.4M |
+
+Single months are less certain than the year: the average monthly error was 10.9%. The two biggest misses cancel out. April 2011 came in 23% below its forecast and May 25% above it, which fits the UK holidays that year (a late Easter plus an extra bank holiday at the end of April) pushing orders into May. Together the two months were within 0.4% of the forecast, so for planning, two-month or quarterly totals are much safer than single months.
 
 ## Limits of this data
 
