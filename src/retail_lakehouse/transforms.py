@@ -412,7 +412,7 @@ def mart_revenue_forecast(monthly: DataFrame, horizon: int = 12) -> DataFrame:
         err = (base - v) / v
         errors.append(abs(err))
         out.append((m, "backtest", v, base, None, None, round(err, 4)))
-    mape = sum(errors) / len(errors) if errors else None
+    mape = round(sum(errors) / len(errors), 4) if errors else None
     last = max(actual) if actual else None
     for i in range(1, horizon + 1 if last else 1):
         m = shift(last, i)
@@ -426,6 +426,6 @@ def mart_revenue_forecast(monthly: DataFrame, horizon: int = 12) -> DataFrame:
     df = monthly.sparkSession.createDataFrame(out, schema)
     return (
         df.withColumn("model", F.lit(FORECAST_MODEL))
-        .withColumn("backtest_mape", F.lit(round(mape, 4) if mape is not None else None).cast("double"))
+        .withColumn("backtest_mape", F.lit(mape).cast("double"))
         .orderBy("month")
     )
