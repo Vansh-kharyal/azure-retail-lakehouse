@@ -45,7 +45,7 @@ def _fmt(n) -> str:
 def not_null(df: DataFrame, table: str, column: str, severity: str = "error") -> CheckResult:
     nulls = df.filter(F.col(column).isNull()).count()
     return CheckResult(f"not_null:{column}", table, severity, nulls == 0, _fmt(nulls) + " nulls", "0 nulls",
-                       f"Every row has a {column}.")
+                       f"Every row has a value in {column}.")
 
 
 def unique(df: DataFrame, table: str, columns: list[str], severity: str = "error") -> CheckResult:
