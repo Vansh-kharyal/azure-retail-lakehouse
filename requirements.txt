@@ -1,0 +1,8 @@
+# Local development and CI. Databricks Runtime 15.4 LTS already includes Spark, Delta and requests.
+pyspark==3.5.3
+delta-spark==3.2.1
+pandas>=2.2
+openpyxl>=3.1
+requests>=2.31
+pytest>=8
+ruff>=0.6

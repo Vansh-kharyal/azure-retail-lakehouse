@@ -1,0 +1,39 @@
+import pytest
+
+from retail_lakehouse import transforms as T
+from retail_lakehouse.quality import DataQualityError, raise_on_failure, run_checks
+
+
+def gold_tables(lines):
+    fact = T.fact_sales(lines)
+    prod = T.dim_product(lines)
+    return {
+        "fact_sales": fact,
+        "dim_date": T.dim_date(lines),
+        "dim_customer": T.dim_customer(lines),
+        "dim_product": prod,
+        "mart_monthly_revenue": T.mart_monthly_revenue(fact),
+    }
+
+
+def test_clean_run_passes_blocking_checks(bronze):
+    silver = T.build_silver(bronze)
+    results = run_checks(bronze, silver, gold_tables(silver.lines), source_rows=bronze.count())
+    failed = [r.check for r in results if r.severity == "error" and not r.passed]
+    assert failed == []
+    raise_on_failure(results)  # does not raise
+
+
+def test_lost_rows_are_caught(bronze):
+    silver = T.build_silver(bronze)
+    results = run_checks(bronze, silver, gold_tables(silver.lines), source_rows=bronze.count() + 5)
+    with pytest.raises(DataQualityError, match="migration:source_to_bronze"):
+        raise_on_failure(results)
+
+
+def test_gold_that_drifts_from_silver_is_caught(bronze):
+    silver = T.build_silver(bronze)
+    gold = gold_tables(silver.lines)
+    gold["fact_sales"] = gold["fact_sales"].limit(3)
+    failed = {r.check for r in run_checks(bronze, silver, gold) if not r.passed}
+    assert {"reconcile:row_count", "reconcile:total_amount"} <= failed

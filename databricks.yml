@@ -1,0 +1,76 @@
+# Databricks Asset Bundle: deploys the notebooks, shared code and job in one command.
+#   databricks bundle deploy -t dev --var storage_account=<name>
+#   databricks bundle run retail_pipeline -t dev --var storage_account=<name>
+bundle:
+  name: retail-lakehouse
+
+variables:
+  storage_account:
+    description: ADLS Gen2 account created by infra/main.bicep
+  catalog:
+    default: retail
+  trigger_status:
+    description: PAUSED until the first manual run passes, then UNPAUSED to run on every new file
+    default: PAUSED
+
+include: []
+
+resources:
+  jobs:
+    retail_pipeline:
+      name: retail-lakehouse-pipeline
+      description: Legacy sales files to Bronze, Silver, Gold, quality gate, Confluence data dictionary.
+      max_concurrent_runs: 1
+      timeout_seconds: 3600
+      parameters:
+        - name: storage_account
+          default: ${var.storage_account}
+        - name: catalog
+          default: ${var.catalog}
+        - name: run_id
+          default: "{{job.run_id}}"
+      # Runs when Data Factory drops new files in the landing container.
+      trigger:
+        pause_status: ${var.trigger_status}
+        file_arrival:
+          url: abfss://landing@${var.storage_account}.dfs.core.windows.net/sales/
+          min_time_between_triggers_seconds: 600
+      job_clusters:
+        - job_cluster_key: single_node
+          new_cluster:
+            spark_version: 15.4.x-scala2.12
+            node_type_id: Standard_DS3_v2       # 4 cores, fits an Azure for Students quota
+            num_workers: 0
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: "local[*, 4]"
+              spark.sql.shuffle.partitions: "16"
+            custom_tags:
+              ResourceClass: SingleNode
+              project: retail-lakehouse
+      tasks:
+        - task_key: bronze
+          job_cluster_key: single_node
+          notebook_task:
+            notebook_path: ./databricks/notebooks/01_bronze.py
+        - task_key: silver
+          depends_on: [{ task_key: bronze }]
+          job_cluster_key: single_node
+          notebook_task:
+            notebook_path: ./databricks/notebooks/02_silver.py
+        - task_key: gold
+          depends_on: [{ task_key: silver }]
+          job_cluster_key: single_node
+          notebook_task:
+            notebook_path: ./databricks/notebooks/03_gold.py
+        - task_key: quality_and_docs
+          depends_on: [{ task_key: gold }]
+          job_cluster_key: single_node
+          notebook_task:
+            notebook_path: ./databricks/notebooks/04_quality_and_docs.py
+
+targets:
+  dev:
+    mode: development
+    default: true

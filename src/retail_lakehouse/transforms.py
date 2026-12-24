@@ -1,0 +1,306 @@
+"""Bronze, Silver and Gold transformations.
+
+Every function takes DataFrames and returns DataFrames. Nothing here reads or
+writes storage, so the same logic is unit tested on a laptop and run on
+Databricks.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from pyspark.sql import DataFrame, Window
+from pyspark.sql import functions as F
+
+# Column names in the legacy export -> names in the lakehouse.
+RAW_TO_BRONZE = {
+    "Invoice": "invoice",
+    "StockCode": "stock_code",
+    "Description": "description",
+    "Quantity": "quantity",
+    "InvoiceDate": "invoice_date",
+    "Price": "unit_price",
+    "Customer ID": "customer_id",
+    "Country": "country",
+}
+BUSINESS_COLUMNS = list(RAW_TO_BRONZE.values())
+
+# Stock codes that are not products: postage, fees, manual entries, tests, gift vouchers.
+NON_PRODUCT_CODES = r"^(POST|DOT|M|C2|D|S|B|BANK CHARGES|AMAZONFEE|CRUK|PADS|ADJUST\d*|TEST\d+|GIFT_.*)$"
+
+LEGACY_TS_FORMAT = "MM/dd/yyyy HH:mm"
+GUEST = "GUEST"
+
+
+# ---------------------------------------------------------------- Bronze
+
+def to_bronze(raw: DataFrame) -> DataFrame:
+    """Keep the legacy data exactly as it arrived (all text), rename columns,
+    and record which file each row came from and when it was loaded."""
+    cols = [F.col(f"`{src}`").cast("string").alias(dst) for src, dst in RAW_TO_BRONZE.items()]
+    return raw.select(
+        *cols,
+        F.col("_metadata.file_path").alias("_source_file"),
+        F.current_timestamp().alias("_ingested_at"),
+    )
+
+
+# ---------------------------------------------------------------- Silver
+
+@dataclass
+class SilverResult:
+    lines: DataFrame        # clean, typed rows the business can use
+    quarantine: DataFrame   # rows that failed a rule, with the reason
+    duplicates: DataFrame   # exact repeats that were removed, with the type of repeat
+
+
+def _blank_to_null(c: str):
+    return F.when(F.trim(F.col(c)) == "", None).otherwise(F.trim(F.col(c)))
+
+
+def standardize(bronze: DataFrame) -> DataFrame:
+    """Trim text and convert types. A value that cannot be converted becomes
+    null here and is caught by the quarantine rules, so nothing fails silently."""
+    return bronze.select(
+        F.trim("invoice").alias("invoice"),
+        F.upper(F.trim("stock_code")).alias("stock_code"),
+        _blank_to_null("description").alias("description"),
+        F.expr("try_cast(trim(quantity) AS INT)").alias("quantity"),
+        F.expr(f"try_to_timestamp(trim(invoice_date), '{LEGACY_TS_FORMAT}')").alias("invoice_ts"),
+        F.expr("try_cast(trim(unit_price) AS DECIMAL(18,3))").alias("unit_price"),
+        _blank_to_null("customer_id").alias("customer_id"),
+        _blank_to_null("country").alias("country"),
+        "_source_file",
+        "_ingested_at",
+    )
+
+
+def add_line_type(df: DataFrame) -> DataFrame:
+    return df.withColumn(
+        "line_type",
+        F.when(F.col("invoice").startswith("C"), "cancellation")
+        .when(F.col("invoice").startswith("A"), "adjustment")
+        .when(F.col("stock_code").rlike(NON_PRODUCT_CODES), "non_product")
+        .otherwise("sale"),
+    )
+
+
+def quarantine_reason(df: DataFrame) -> DataFrame:
+    """First rule a row breaks, or null if it passes them all."""
+    is_sale = F.col("line_type") == "sale"
+    return df.withColumn(
+        "quarantine_reason",
+        F.when(F.col("invoice_ts").isNull(), "unreadable_date")
+        .when(F.col("quantity").isNull(), "unreadable_quantity")
+        .when(F.col("unit_price").isNull(), "unreadable_price")
+        .when((F.col("unit_price") < 0) & (F.col("line_type") != "adjustment"), "negative_price")
+        .when(F.col("quantity") == 0, "zero_quantity")
+        .when(is_sale & (F.col("unit_price") == 0), "zero_price_sale")
+        .when(is_sale & (F.col("quantity") < 0), "negative_quantity_not_cancelled"),
+    )
+
+
+def build_silver(bronze: DataFrame) -> SilverResult:
+    typed = add_line_type(standardize(bronze))
+
+    # Exact repeats: same values in every business column. Keep the first one
+    # loaded and say whether the repeat came from the overlap between the two
+    # legacy extracts or was repeated inside one file.
+    key = ["invoice", "stock_code", "description", "quantity", "invoice_ts", "unit_price", "customer_id", "country"]
+    w = Window.partitionBy(*key).orderBy("_source_file", "_ingested_at")
+    ranked = (
+        typed.withColumn("_rn", F.row_number().over(w))
+        .withColumn("_kept_from", F.first("_source_file").over(w))
+    )
+    duplicates = (
+        ranked.filter("_rn > 1")
+        .withColumn(
+            "duplicate_type",
+            F.when(F.col("_source_file") == F.col("_kept_from"), "repeated_in_same_file")
+            .otherwise("overlap_between_extracts"),
+        )
+        .drop("_rn", "_kept_from")
+    )
+    unique = ranked.filter("_rn = 1").drop("_rn", "_kept_from")
+
+    checked = quarantine_reason(unique)
+    quarantine = checked.filter(F.col("quarantine_reason").isNotNull())
+    lines = (
+        checked.filter(F.col("quarantine_reason").isNull())
+        .drop("quarantine_reason")
+        .withColumn("line_amount", (F.col("quantity") * F.col("unit_price")).cast("decimal(18,3)"))
+    )
+    return SilverResult(lines=lines, quarantine=quarantine, duplicates=duplicates)
+
+
+# ---------------------------------------------------------------- Gold: star schema
+
+def dim_date(lines: DataFrame) -> DataFrame:
+    bounds = lines.agg(F.min(F.to_date("invoice_ts")).alias("lo"), F.max(F.to_date("invoice_ts")).alias("hi"))
+    d = bounds.select(F.explode(F.sequence("lo", "hi")).alias("date"))
+    return d.select(
+        F.date_format("date", "yyyyMMdd").cast("int").alias("date_key"),
+        "date",
+        F.year("date").alias("year"),
+        F.quarter("date").alias("quarter"),
+        F.month("date").alias("month"),
+        F.date_format("date", "MMMM").alias("month_name"),
+        F.trunc("date", "month").alias("month_start"),
+        F.weekofyear("date").alias("week_of_year"),
+        F.date_format("date", "EEEE").alias("day_name"),
+        F.dayofweek("date").isin(1, 7).alias("is_weekend"),
+    )
+
+
+def _most_common(df: DataFrame, key: str, value: str, alias: str) -> DataFrame:
+    counts = df.filter(F.col(value).isNotNull()).groupBy(key, value).count()
+    w = Window.partitionBy(key).orderBy(F.desc("count"), value)
+    return counts.withColumn("_rn", F.row_number().over(w)).filter("_rn = 1").select(key, F.col(value).alias(alias))
+
+
+def dim_product(lines: DataFrame) -> DataFrame:
+    stats = lines.groupBy("stock_code").agg(
+        F.min(F.to_date("invoice_ts")).alias("first_sold"),
+        F.max(F.to_date("invoice_ts")).alias("last_sold"),
+    )
+    return (
+        stats.join(_most_common(lines, "stock_code", "description", "description"), "stock_code", "left")
+        .withColumn("is_product", ~F.col("stock_code").rlike(NON_PRODUCT_CODES))
+        .select("stock_code", "description", "is_product", "first_sold", "last_sold")
+    )
+
+
+def dim_customer(lines: DataFrame) -> DataFrame:
+    known = lines.filter(F.col("customer_id").isNotNull())
+    first = known.filter(F.col("line_type") == "sale").groupBy("customer_id").agg(
+        F.min(F.to_date("invoice_ts")).alias("first_purchase_date")
+    )
+    customers = (
+        known.select("customer_id").distinct()
+        .join(_most_common(known, "customer_id", "country", "country"), "customer_id", "left")
+        .join(first, "customer_id", "left")
+        .withColumn("cohort_month", F.trunc("first_purchase_date", "month"))
+        .withColumn("is_guest", F.lit(False))
+    )
+    spark = lines.sparkSession
+    guest = spark.createDataFrame(
+        [(GUEST, None, None, None, True)],
+        "customer_id string, country string, first_purchase_date date, cohort_month date, is_guest boolean",
+    )
+    return customers.select(guest.columns).unionByName(guest)
+
+
+def fact_sales(lines: DataFrame) -> DataFrame:
+    return lines.select(
+        "invoice",
+        "stock_code",
+        F.coalesce("customer_id", F.lit(GUEST)).alias("customer_id"),
+        "country",
+        F.date_format("invoice_ts", "yyyyMMdd").cast("int").alias("date_key"),
+        "invoice_ts",
+        "quantity",
+        "unit_price",
+        "line_amount",
+        "line_type",
+    )
+
+
+# ---------------------------------------------------------------- Gold: business marts
+
+def _amount_where(line_type: str):
+    return F.sum(F.when(F.col("line_type") == line_type, F.col("line_amount")).otherwise(0))
+
+
+def mart_monthly_revenue(fact: DataFrame) -> DataFrame:
+    """Monthly revenue for finance: product sales, cancellations, net revenue
+    and other charges (postage, fees) kept apart."""
+    sales = F.col("line_type") == "sale"
+    m = (
+        fact.withColumn("month", F.trunc("invoice_ts", "month"))
+        .groupBy("month")
+        .agg(
+            _amount_where("sale").alias("gross_sales"),
+            _amount_where("cancellation").alias("cancellations"),
+            _amount_where("non_product").alias("other_charges"),
+            F.countDistinct(F.when(sales, F.col("invoice"))).alias("orders"),
+            F.countDistinct(F.when(sales & (F.col("customer_id") != GUEST), F.col("customer_id"))).alias("customers"),
+            F.max("invoice_ts").alias("_last_ts"),
+        )
+    )
+    last_day = F.last_day("month")
+    return (
+        m.withColumn("net_product_revenue", F.col("gross_sales") + F.col("cancellations"))
+        .withColumn("avg_order_value", F.round(F.try_divide(F.col("gross_sales"), F.col("orders")), 2))
+        .withColumn("cancellation_rate", F.round(F.try_divide(-F.col("cancellations"), F.col("gross_sales")), 4))
+        .withColumn("is_partial_month", F.to_date("_last_ts") < F.date_sub(last_day, 2))
+        .drop("_last_ts")
+        .orderBy("month")
+    )
+
+
+def mart_customer_rfm(fact: DataFrame) -> DataFrame:
+    """Recency, frequency and monetary scores (1 to 5) and a plain-English
+    segment for every known customer."""
+    known = fact.filter((F.col("customer_id") != GUEST) & F.col("line_type").isin("sale", "cancellation"))
+    snapshot = known.agg(F.date_add(F.max(F.to_date("invoice_ts")), 1).alias("snap"))
+    base = (
+        known.groupBy("customer_id")
+        .agg(
+            F.max(F.when(F.col("line_type") == "sale", F.to_date("invoice_ts"))).alias("last_purchase"),
+            F.countDistinct(F.when(F.col("line_type") == "sale", F.col("invoice"))).alias("frequency"),
+            F.sum("line_amount").alias("monetary"),
+        )
+        .filter(F.col("frequency") > 0)
+        .crossJoin(snapshot)
+        .withColumn("recency_days", F.datediff("snap", "last_purchase"))
+        .drop("snap")
+    )
+    w = Window.orderBy
+    scored = (
+        base.withColumn("r_score", F.ntile(5).over(w(F.desc("recency_days"))))
+        .withColumn("f_score", F.ntile(5).over(w("frequency")))
+        .withColumn("m_score", F.ntile(5).over(w("monetary")))
+    )
+    r, f = F.col("r_score"), F.col("f_score")
+    return scored.withColumn(
+        "segment",
+        F.when((r >= 4) & (f >= 4), "Champions")
+        .when(f >= 4, "Loyal")
+        .when((r >= 4) & (f <= 2), "New or occasional")
+        .when((r <= 2) & (f >= 3), "At risk")
+        .when((r <= 2) & (f <= 2), "Lost")
+        .otherwise("Needs attention"),
+    )
+
+
+def mart_cohort_retention(fact: DataFrame) -> DataFrame:
+    """Share of each month's new customers who buy again 1, 2, 3... months later."""
+    active = (
+        fact.filter((F.col("customer_id") != GUEST) & (F.col("line_type") == "sale"))
+        .select("customer_id", F.trunc("invoice_ts", "month").alias("month"))
+        .distinct()
+    )
+    cohorts = active.groupBy("customer_id").agg(F.min("month").alias("cohort_month"))
+    joined = active.join(cohorts, "customer_id").withColumn(
+        "months_since_first", F.months_between("month", "cohort_month").cast("int")
+    )
+    counts = joined.groupBy("cohort_month", "months_since_first").agg(F.countDistinct("customer_id").alias("customers"))
+    size = counts.filter("months_since_first = 0").select("cohort_month", F.col("customers").alias("cohort_size"))
+    return (
+        counts.join(size, "cohort_month")
+        .withColumn("retention_rate", F.round(F.try_divide(F.col("customers"), F.col("cohort_size")), 4))
+        .orderBy("cohort_month", "months_since_first")
+    )
+
+
+def mart_product_performance(fact: DataFrame, products: DataFrame) -> DataFrame:
+    p = fact.join(products.filter("is_product").select("stock_code", "description"), "stock_code")
+    agg = p.groupBy("stock_code", "description").agg(
+        F.sum(F.when(F.col("line_type") == "sale", F.col("quantity")).otherwise(0)).alias("units_sold"),
+        F.sum(F.when(F.col("line_type") == "cancellation", -F.col("quantity")).otherwise(0)).alias("units_cancelled"),
+        _amount_where("sale").alias("gross_sales"),
+        F.countDistinct(F.when((F.col("line_type") == "sale") & (F.col("customer_id") != GUEST), F.col("customer_id"))).alias("customers"),
+    )
+    return (
+        agg.withColumn("cancel_rate", F.round(F.try_divide(F.col("units_cancelled"), F.col("units_sold")), 4))
+        .withColumn("revenue_rank", F.dense_rank().over(Window.orderBy(F.desc("gross_sales"))))
+    )

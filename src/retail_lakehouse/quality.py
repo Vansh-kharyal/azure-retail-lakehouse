@@ -1,0 +1,147 @@
+"""Data quality checks.
+
+Each check returns a CheckResult. Checks marked "error" stop the pipeline
+before anything is published; checks marked "warn" are reported but let the
+run continue. The results are saved to ops.dq_results and shown on the
+Confluence page after every run.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+
+from pyspark.sql import DataFrame
+from pyspark.sql import functions as F
+
+from .transforms import SilverResult
+
+
+@dataclass
+class CheckResult:
+    check: str
+    table: str
+    severity: str      # "error" stops the run, "warn" is reported only
+    passed: bool
+    observed: str
+    expected: str
+    description: str
+
+
+class DataQualityError(Exception):
+    pass
+
+
+def _fmt(n) -> str:
+    if isinstance(n, (int,)):
+        return f"{n:,}"
+    if isinstance(n, (float, Decimal)):
+        return f"{n:,.2f}"
+    return str(n)
+
+
+# ---------------------------------------------------------------- check builders
+
+def not_null(df: DataFrame, table: str, column: str, severity: str = "error") -> CheckResult:
+    nulls = df.filter(F.col(column).isNull()).count()
+    return CheckResult(f"not_null:{column}", table, severity, nulls == 0, _fmt(nulls) + " nulls", "0 nulls",
+                       f"Every row has a {column}.")
+
+
+def unique(df: DataFrame, table: str, columns: list[str], severity: str = "error") -> CheckResult:
+    dupes = df.groupBy(*columns).count().filter("count > 1").count()
+    name = "+".join(columns)
+    return CheckResult(f"unique:{name}", table, severity, dupes == 0, _fmt(dupes) + " repeated keys", "0",
+                       f"{name} identifies one row.")
+
+
+def accepted_values(df: DataFrame, table: str, column: str, allowed: list[str], severity: str = "error") -> CheckResult:
+    bad = df.filter(~F.col(column).isin(allowed) | F.col(column).isNull()).count()
+    return CheckResult(f"accepted_values:{column}", table, severity, bad == 0, _fmt(bad) + " other values",
+                       "only " + ", ".join(allowed), f"{column} is one of the known values.")
+
+
+def foreign_key(child: DataFrame, table: str, column: str, parent: DataFrame, parent_column: str,
+                severity: str = "error") -> CheckResult:
+    orphans = child.select(column).distinct().join(
+        parent.select(F.col(parent_column).alias(column)), column, "left_anti"
+    ).count()
+    return CheckResult(f"foreign_key:{column}", table, severity, orphans == 0, _fmt(orphans) + " missing",
+                       "0", f"Every {column} exists in the dimension table.")
+
+
+def max_share(part: int, whole: int, table: str, name: str, limit: float, description: str,
+              severity: str = "warn") -> CheckResult:
+    share = part / whole if whole else 0.0
+    return CheckResult(name, table, severity, share <= limit, f"{share:.2%} ({_fmt(part)} of {_fmt(whole)})",
+                       f"at most {limit:.0%}", description)
+
+
+def equals(name: str, table: str, observed, expected, description: str, severity: str = "error",
+           tolerance: float = 0.0) -> CheckResult:
+    ok = abs(float(observed) - float(expected)) <= tolerance
+    return CheckResult(name, table, severity, ok, _fmt(observed), _fmt(expected), description)
+
+
+# ---------------------------------------------------------------- the suite
+
+def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFrame], source_rows: int | None = None) -> list[CheckResult]:
+    """All checks for one run. `source_rows` is the row count in the legacy
+    files themselves; when given, Bronze must match it exactly."""
+    results: list[CheckResult] = []
+    n_bronze = bronze.count()
+    n_lines = silver.lines.count()
+    n_quar = silver.quarantine.count()
+    n_dup = silver.duplicates.count()
+
+    # 1. Migration completeness: nothing lost, nothing invented.
+    if source_rows is not None:
+        results.append(equals("migration:source_to_bronze", "bronze.sales_raw", n_bronze, source_rows,
+                              "Every row in the legacy files landed in Bronze."))
+    results.append(equals("migration:bronze_accounted_for", "silver.*", n_lines + n_quar + n_dup, n_bronze,
+                          "Every Bronze row ends up in exactly one place: clean lines, quarantine or removed duplicates."))
+
+    # 2. Silver is clean.
+    lines = silver.lines
+    for c in ["invoice", "stock_code", "invoice_ts", "quantity", "unit_price", "country"]:
+        results.append(not_null(lines, "silver.sales_lines", c))
+    results.append(accepted_values(lines, "silver.sales_lines", "line_type",
+                                   ["sale", "cancellation", "adjustment", "non_product"]))
+    results.append(max_share(n_quar, n_bronze, "silver.quarantine", "share:quarantined", 0.02,
+                             "Quarantined rows stay a small share of the load."))
+    guests = lines.filter(F.col("customer_id").isNull()).count()
+    results.append(max_share(guests, n_lines, "silver.sales_lines", "share:no_customer_id", 0.30,
+                             "Rows with no customer ID (guest checkouts) stay below the agreed limit."))
+
+    # 3. Gold is consistent with Silver and with itself.
+    fact, dcust, dprod, ddate = gold["fact_sales"], gold["dim_customer"], gold["dim_product"], gold["dim_date"]
+    results.append(equals("reconcile:row_count", "gold.fact_sales", fact.count(), n_lines,
+                          "Gold fact table has one row per clean Silver line."))
+    s_amt = lines.agg(F.sum("line_amount")).first()[0] or 0
+    g_amt = fact.agg(F.sum("line_amount")).first()[0] or 0
+    results.append(equals("reconcile:total_amount", "gold.fact_sales", g_amt, s_amt,
+                          "Total sales amount in Gold matches Silver to the cent.", tolerance=0.005))
+    m = gold["mart_monthly_revenue"].agg(F.sum(F.col("gross_sales") + F.col("cancellations"))).first()[0] or 0
+    f_net = fact.filter(F.col("line_type").isin("sale", "cancellation")).agg(F.sum("line_amount")).first()[0] or 0
+    results.append(equals("reconcile:monthly_revenue", "gold.mart_monthly_revenue", m, f_net,
+                          "Monthly revenue mart adds up to the fact table.", tolerance=0.005))
+    results.append(unique(dcust, "gold.dim_customer", ["customer_id"]))
+    results.append(unique(dprod, "gold.dim_product", ["stock_code"]))
+    results.append(unique(ddate, "gold.dim_date", ["date_key"]))
+    results.append(foreign_key(fact, "gold.fact_sales", "customer_id", dcust, "customer_id"))
+    results.append(foreign_key(fact, "gold.fact_sales", "stock_code", dprod, "stock_code"))
+    results.append(foreign_key(fact, "gold.fact_sales", "date_key", ddate, "date_key"))
+    return results
+
+
+def to_dataframe(spark, results: list[CheckResult], run_id: str) -> DataFrame:
+    ts = datetime.now(timezone.utc)
+    rows = [{**asdict(r), "run_id": run_id, "checked_at": ts} for r in results]
+    return spark.createDataFrame(rows)
+
+
+def raise_on_failure(results: list[CheckResult]) -> None:
+    failed = [r for r in results if r.severity == "error" and not r.passed]
+    if failed:
+        lines = "\n".join(f"- {r.check} on {r.table}: observed {r.observed}, expected {r.expected}" for r in failed)
+        raise DataQualityError(f"{len(failed)} blocking data quality check(s) failed:\n{lines}")

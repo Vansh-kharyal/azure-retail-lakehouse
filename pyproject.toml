@@ -1,0 +1,19 @@
+[project]
+name = "retail-lakehouse"
+version = "1.0.0"
+description = "Legacy retail sales migrated to an Azure Databricks medallion lakehouse with data quality gates and a self-updating Confluence data dictionary."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebooks use Databricks globals (spark, dbutils, display) and names from %run ./_common.
+"databricks/notebooks/*.py" = ["F821", "E402", "I001"]
