@@ -49,3 +49,13 @@ def test_schema_drift_is_reported(bronze):
     results = {r.check: r for r in run_checks(drifted, silver, gold_tables(silver.lines))}
     drift = results["schema:no_rescued_data"]
     assert not drift.passed and drift.severity == "warn" and drift.observed.startswith("2 ")
+
+
+def test_month_without_exchange_rate_is_caught(bronze, spark):
+    silver = T.build_silver(bronze)
+    gold = gold_tables(silver.lines)
+    only_dec = T.fx_rates(spark).filter("month = DATE'2010-12-01'")
+    fact = T.fact_sales(silver.lines, only_dec)
+    gold["fact_sales"], gold["mart_monthly_revenue"] = fact, T.mart_monthly_revenue(fact)
+    failed = {r.check for r in run_checks(bronze, silver, gold) if not r.passed}
+    assert "fx:every_line_has_cad" in failed

@@ -103,3 +103,15 @@ def test_partial_month_is_only_the_last_month(bronze):
     flags = {str(r.month): r.is_partial_month for r in T.mart_monthly_revenue(fact).collect()}
     assert flags["2010-12-01"] is False      # ends early but is not the last month
     assert flags["2011-02-01"] is True       # last month, data stops on the 10th
+
+
+def test_amounts_are_translated_to_cad_at_the_month_rate(bronze):
+    fact = T.fact_sales(T.build_silver(bronze).lines)
+    m = {str(r.month): r for r in T.mart_monthly_revenue(fact).collect()}
+    jan, dec = m["2011-01-01"], m["2010-12-01"]
+    assert jan.fx_gbp_to_cad == Decimal("1.57044000")    # Bank of Canada, Jan 2011 average
+    assert jan.gross_sales_cad == Decimal("40.05")       # 25.50 x 1.57044
+    assert jan.cancellations_cad == Decimal("-16.02")    # -10.20 x 1.57044
+    assert jan.net_product_revenue_cad == Decimal("24.03")
+    assert dec.gross_sales_cad == Decimal("65.44")       # each line rounded to the cent at 1.57293333
+    assert fact.filter("line_amount_cad IS NULL").count() == 0

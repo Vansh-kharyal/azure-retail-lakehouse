@@ -1,12 +1,17 @@
 """Bronze, Silver and Gold transformations.
 
 Every function takes DataFrames and returns DataFrames. Nothing here reads or
-writes storage, so the same logic is unit tested on a laptop and run on
+writes storage (the only file read is the small exchange rate table shipped
+with the code), so the same logic is unit tested on a laptop and run on
 Databricks.
 """
 from __future__ import annotations
 
+import csv
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
 
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
@@ -29,6 +34,19 @@ NON_PRODUCT_CODES = r"^(POST|DOT|M|C2|D|S|B|BANK CHARGES|AMAZONFEE|CRUK|PADS|ADJ
 
 LEGACY_TS_FORMAT = "MM/dd/yyyy HH:mm"
 GUEST = "GUEST"
+
+# Monthly average GBP -> CAD rates (Bank of Canada noon rate, monthly average,
+# Statistics Canada table 10-10-0009-01). Reports are in Canadian dollars; each
+# line is translated at the average rate for its month, as IAS 21 allows for
+# income items. The original GBP amounts are kept next to the CAD ones.
+FX_FILE = Path(__file__).parent / "reference" / "fx_gbp_cad_monthly.csv"
+
+
+def fx_rates(spark) -> DataFrame:
+    """The reference rate table as a DataFrame: month (date), gbp_to_cad."""
+    with FX_FILE.open(newline="", encoding="utf-8") as f:
+        rows = [(date.fromisoformat(r["month"]), Decimal(r["gbp_to_cad"])) for r in csv.DictReader(f)]
+    return spark.createDataFrame(rows, "month date, gbp_to_cad decimal(12,8)")
 
 
 # ---------------------------------------------------------------- Bronze
@@ -218,25 +236,35 @@ def dim_customer(lines: DataFrame) -> DataFrame:
     return customers.select(guest.columns).unionByName(guest)
 
 
-def fact_sales(lines: DataFrame) -> DataFrame:
-    return lines.select(
-        "invoice",
-        "stock_code",
-        F.coalesce("customer_id", F.lit(GUEST)).alias("customer_id"),
-        "country",
-        F.date_format("invoice_ts", "yyyyMMdd").cast("int").alias("date_key"),
-        "invoice_ts",
-        "quantity",
-        "unit_price",
-        "line_amount",
-        "line_type",
+def fact_sales(lines: DataFrame, fx: DataFrame | None = None) -> DataFrame:
+    """One row per clean line, in GBP and in CAD. A month with no rate gives a
+    null CAD amount, which the quality gate blocks."""
+    fx = fx if fx is not None else fx_rates(lines.sparkSession)
+    rates = F.broadcast(fx.select(F.col("month").alias("_fx_month"), F.col("gbp_to_cad").alias("fx_gbp_to_cad")))
+    return (
+        lines.withColumn("_fx_month", F.trunc("invoice_ts", "month"))
+        .join(rates, "_fx_month", "left")
+        .select(
+            "invoice",
+            "stock_code",
+            F.coalesce("customer_id", F.lit(GUEST)).alias("customer_id"),
+            "country",
+            F.date_format("invoice_ts", "yyyyMMdd").cast("int").alias("date_key"),
+            "invoice_ts",
+            "quantity",
+            "unit_price",
+            "line_amount",
+            "fx_gbp_to_cad",
+            F.round(F.col("line_amount") * F.col("fx_gbp_to_cad"), 2).cast("decimal(18,2)").alias("line_amount_cad"),
+            "line_type",
+        )
     )
 
 
 # ---------------------------------------------------------------- Gold: business marts
 
-def _amount_where(line_type: str):
-    return F.sum(F.when(F.col("line_type") == line_type, F.col("line_amount")).otherwise(0))
+def _amount_where(line_type: str, col: str = "line_amount"):
+    return F.sum(F.when(F.col("line_type") == line_type, F.col(col)).otherwise(0))
 
 
 def mart_monthly_revenue(fact: DataFrame) -> DataFrame:
@@ -250,6 +278,10 @@ def mart_monthly_revenue(fact: DataFrame) -> DataFrame:
             _amount_where("sale").alias("gross_sales"),
             _amount_where("cancellation").alias("cancellations"),
             _amount_where("non_product").alias("other_charges"),
+            _amount_where("sale", "line_amount_cad").alias("gross_sales_cad"),
+            _amount_where("cancellation", "line_amount_cad").alias("cancellations_cad"),
+            _amount_where("non_product", "line_amount_cad").alias("other_charges_cad"),
+            F.max("fx_gbp_to_cad").alias("fx_gbp_to_cad"),
             F.countDistinct(F.when(sales, F.col("invoice"))).alias("orders"),
             F.countDistinct(F.when(sales & (F.col("customer_id") != GUEST), F.col("customer_id"))).alias("customers"),
             F.max("invoice_ts").alias("_last_ts"),
@@ -261,7 +293,9 @@ def mart_monthly_revenue(fact: DataFrame) -> DataFrame:
     last_day = F.last_day("month")
     return (
         m.withColumn("net_product_revenue", F.col("gross_sales") + F.col("cancellations"))
+        .withColumn("net_product_revenue_cad", F.col("gross_sales_cad") + F.col("cancellations_cad"))
         .withColumn("avg_order_value", F.round(F.try_divide(F.col("gross_sales"), F.col("orders")), 2))
+        .withColumn("avg_order_value_cad", F.round(F.try_divide(F.col("gross_sales_cad"), F.col("orders")), 2))
         .withColumn("cancellation_rate", F.round(F.try_divide(-F.col("cancellations"), F.col("gross_sales")), 4))
         .withColumn("is_partial_month", (F.col("month") == F.lit(final_month)) & (F.to_date("_last_ts") < F.date_sub(last_day, 2)))
         .drop("_last_ts")
@@ -280,6 +314,7 @@ def mart_customer_rfm(fact: DataFrame) -> DataFrame:
             F.max(F.when(F.col("line_type") == "sale", F.to_date("invoice_ts"))).alias("last_purchase"),
             F.countDistinct(F.when(F.col("line_type") == "sale", F.col("invoice"))).alias("frequency"),
             F.sum("line_amount").alias("monetary"),
+            F.sum("line_amount_cad").alias("monetary_cad"),
         )
         .filter(F.col("frequency") > 0)
         .crossJoin(snapshot)
@@ -330,6 +365,7 @@ def mart_product_performance(fact: DataFrame, products: DataFrame) -> DataFrame:
         F.sum(F.when(F.col("line_type") == "sale", F.col("quantity")).otherwise(0)).alias("units_sold"),
         F.sum(F.when(F.col("line_type") == "cancellation", -F.col("quantity")).otherwise(0)).alias("units_cancelled"),
         _amount_where("sale").alias("gross_sales"),
+        _amount_where("sale", "line_amount_cad").alias("gross_sales_cad"),
         F.countDistinct(F.when((F.col("line_type") == "sale") & (F.col("customer_id") != GUEST), F.col("customer_id"))).alias("customers"),
     )
     return (

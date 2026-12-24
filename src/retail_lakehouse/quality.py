@@ -132,6 +132,14 @@ def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFram
     f_net = fact.filter(F.col("line_type").isin("sale", "cancellation")).agg(F.sum("line_amount")).first()[0] or 0
     results.append(equals("reconcile:monthly_revenue", "gold.mart_monthly_revenue", m, f_net,
                           "Monthly revenue mart adds up to the fact table.", tolerance=0.005))
+    no_rate = fact.filter(F.col("line_amount_cad").isNull()).count()
+    results.append(CheckResult("fx:every_line_has_cad", "gold.fact_sales", "error", no_rate == 0,
+                               _fmt(no_rate) + " lines", "0 lines",
+                               "Every line has a GBP to CAD rate for its month, so CAD totals are complete."))
+    m_cad = gold["mart_monthly_revenue"].agg(F.sum(F.col("gross_sales_cad") + F.col("cancellations_cad"))).first()[0] or 0
+    f_cad = fact.filter(F.col("line_type").isin("sale", "cancellation")).agg(F.sum("line_amount_cad")).first()[0] or 0
+    results.append(equals("reconcile:monthly_revenue_cad", "gold.mart_monthly_revenue", m_cad, f_cad,
+                          "Monthly revenue in CAD adds up to the fact table.", tolerance=0.005))
     results.append(unique(dcust, "gold.dim_customer", ["customer_id"]))
     results.append(unique(dprod, "gold.dim_product", ["stock_code"]))
     results.append(unique(ddate, "gold.dim_date", ["date_key"]))

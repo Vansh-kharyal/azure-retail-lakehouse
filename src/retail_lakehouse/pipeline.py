@@ -19,7 +19,7 @@ from .config import LAYERS, Settings
 from .quality import CheckResult, raise_on_failure, run_checks, to_dataframe
 
 GOLD_TABLES = [
-    "fact_sales", "dim_date", "dim_customer", "dim_product",
+    "fact_sales", "dim_date", "dim_customer", "dim_product", "ref_fx_gbp_cad",
     "mart_monthly_revenue", "mart_customer_rfm", "mart_cohort_retention", "mart_product_performance",
 ]
 DOC_TABLES = (["bronze.sales_raw", "silver.sales_lines", "silver.quarantine", "silver.duplicates"]
@@ -137,7 +137,8 @@ def build_silver_tables(spark: SparkSession, s: Settings, full_refresh: bool = F
 
 def build_gold_tables(spark: SparkSession, s: Settings) -> None:
     lines = spark.table(s.table("silver", "sales_lines"))
-    write_table(T.fact_sales(lines), s, "gold.fact_sales")
+    write_table(T.fx_rates(spark), s, "gold.ref_fx_gbp_cad")
+    write_table(T.fact_sales(lines, spark.table(s.table("gold", "ref_fx_gbp_cad"))), s, "gold.fact_sales")
     write_table(T.dim_date(lines), s, "gold.dim_date")
     write_table(T.dim_customer(lines), s, "gold.dim_customer")
     write_table(T.dim_product(lines), s, "gold.dim_product")

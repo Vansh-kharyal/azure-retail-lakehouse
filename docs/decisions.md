@@ -56,6 +56,12 @@ A common pattern is a Data Factory "master" pipeline that copies files and then 
 
 **Lesson.** The reconciliation check that every Bronze row ends up in exactly one Silver table is what caught this. Row-level accounting checks are worth having even when the logic looks obviously right.
 
+## 13. Report in Canadian dollars at monthly average rates
+
+The source system records prices in pounds sterling, and the reports are for a Canadian audience. Every Gold amount now has a CAD version next to the original GBP one. Each line is translated at the Bank of Canada's average GBP to CAD noon rate for its month (Statistics Canada table 10-10-0009-01), which is how IAS 21 lets a company translate income and expenses when rates do not swing much within a period. The rates are a small reference file in the repo (`src/retail_lakehouse/reference/fx_gbp_cad_monthly.csv`) and are written to `gold.ref_fx_gbp_cad` so anyone can see which rate was used.
+
+Alternatives considered: one rate for the whole period (simpler, but £1 moved between C$1.53 and C$1.71 over these two years, so totals would be off by several percent), and today's rate (makes the numbers look bigger, but does not reflect what the money was worth at the time). Two new checks guard this: every line must have a rate (`fx:every_line_has_cad`), and the monthly CAD mart must add up to the fact table (`reconcile:monthly_revenue_cad`).
+
 ## Next steps
 
 - A monthly revenue forecast mart (the author has built SARIMA forecasts before; see the portfolio).
