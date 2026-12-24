@@ -51,11 +51,16 @@ def load_bronze_autoloader(spark: SparkSession, s: Settings) -> None:
         .option("cloudFiles.format", "csv")
         .option("header", "true")
         .option("cloudFiles.schemaLocation", f"{s.checkpoint_path}/bronze_schema")
+        # Schema drift: never stop or silently drop. Unexpected columns go to _rescued_data,
+        # and the quality check schema:no_rescued_data reports them.
+        .option("cloudFiles.schemaEvolutionMode", "rescue")
+        .option("cloudFiles.inferColumnTypes", "false")
         .load(s.landing_path)
     )
     (
         T.to_bronze(raw).writeStream
         .option("checkpointLocation", f"{s.checkpoint_path}/bronze")
+        .option("mergeSchema", "true")  # lets Bronze gain audit columns such as _rescued_data
         .trigger(availableNow=True)
         .toTable(s.table("bronze", "sales_raw"))
         .awaitTermination()
@@ -182,6 +187,31 @@ def summarize(spark: SparkSession, s: Settings, run_id: str, results: list[Check
     if quar:
         notes.append("Quarantined: " + ", ".join(f"{r['quarantine_reason']} {r['count']:,}" for r in quar) + ".")
     return RunSummary(run_id, datetime.now(timezone.utc), environment, tables, results, notes)
+
+
+def apply_catalog_docs(spark: SparkSession, s: Settings) -> int:
+    """Write table and column descriptions, and a layer tag, into Unity Catalog so
+    they show in Catalog Explorer and search. Gold is rewritten every run, so this
+    runs every run. Returns the number of statements applied."""
+    from .catalog_docs import COLUMN_DOCS, TABLE_DOCS
+
+    def q(text: str) -> str:
+        return text.replace("\\", "\\\\").replace("'", "\\'")
+
+    n = 0
+    for short in DOC_TABLES:
+        layer, table = short.split(".")
+        full = s.table(layer, table)
+        spark.sql(f"COMMENT ON TABLE {full} IS '{q(TABLE_DOCS.get(short, ''))}'")
+        n += 1
+        for col in spark.table(full).columns:
+            if col in COLUMN_DOCS:
+                spark.sql(f"ALTER TABLE {full} ALTER COLUMN `{col}` COMMENT '{q(COLUMN_DOCS[col])}'")
+                n += 1
+        if s.catalog:  # tags are a Unity Catalog feature
+            spark.sql(f"ALTER TABLE {full} SET TAGS ('layer' = '{layer}', 'project' = 'retail-lakehouse')")
+            n += 1
+    return n
 
 
 def gate(results: list[CheckResult]) -> None:

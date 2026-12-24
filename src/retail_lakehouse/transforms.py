@@ -37,8 +37,12 @@ def to_bronze(raw: DataFrame) -> DataFrame:
     """Keep the legacy data exactly as it arrived (all text), rename columns,
     and record which file each row came from and when it was loaded."""
     cols = [F.col(f"`{src}`").cast("string").alias(dst) for src, dst in RAW_TO_BRONZE.items()]
+    # Auto Loader puts values from unexpected or renamed columns in _rescued_data
+    # (schema drift). A plain batch read has no such column, so it is null there.
+    rescued = F.col("_rescued_data") if "_rescued_data" in raw.columns else F.lit(None).cast("string")
     return raw.select(
         *cols,
+        rescued.alias("_rescued_data"),
         F.col("_metadata.file_path").alias("_source_file"),
         F.current_timestamp().alias("_ingested_at"),
     )

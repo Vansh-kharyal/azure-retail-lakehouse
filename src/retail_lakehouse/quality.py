@@ -101,6 +101,13 @@ def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFram
     results.append(equals("migration:bronze_accounted_for", "silver.*", n_lines + n_quar + n_dup, n_bronze,
                           "Every Bronze row ends up in exactly one place: clean lines, quarantine or removed duplicates."))
 
+    # Schema drift: the legacy export changed shape (new, renamed or extra columns).
+    if "_rescued_data" in bronze.columns:
+        drift = bronze.filter(F.col("_rescued_data").isNotNull()).count()
+        results.append(CheckResult("schema:no_rescued_data", "bronze.sales_raw", "warn", drift == 0,
+                                   _fmt(drift) + " rows", "0 rows",
+                                   "Legacy files still have the agreed columns. Rows here mean the export changed shape."))
+
     # 2. Silver is clean.
     lines = silver.lines
     for c in ["invoice", "stock_code", "invoice_ts", "quantity", "unit_price", "country"]:

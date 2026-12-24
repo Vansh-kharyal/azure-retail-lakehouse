@@ -26,6 +26,7 @@ display(spark.table(settings.table("ops", "dq_results")).filter(f"run_id = '{run
 
 # COMMAND ----------
 
+print(f"Unity Catalog descriptions and tags applied: {P.apply_catalog_docs(spark, settings)} statements")
 summary = P.summarize(spark, settings, run_id, results, environment="Azure Databricks")
 P.gate(results)  # raises DataQualityError if any blocking check failed
 

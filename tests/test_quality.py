@@ -37,3 +37,15 @@ def test_gold_that_drifts_from_silver_is_caught(bronze):
     gold["fact_sales"] = gold["fact_sales"].limit(3)
     failed = {r.check for r in run_checks(bronze, silver, gold) if not r.passed}
     assert {"reconcile:row_count", "reconcile:total_amount"} <= failed
+
+
+def test_schema_drift_is_reported(bronze):
+    from pyspark.sql import functions as F
+
+    drifted = bronze.withColumn(
+        "_rescued_data", F.when(F.col("invoice") == "1001", F.lit('{"Discount":"5%"}'))
+    )
+    silver = T.build_silver(drifted)
+    results = {r.check: r for r in run_checks(drifted, silver, gold_tables(silver.lines))}
+    drift = results["schema:no_rescued_data"]
+    assert not drift.passed and drift.severity == "warn" and drift.observed.startswith("2 ")
