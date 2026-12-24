@@ -24,8 +24,8 @@ The scenario: a UK online retailer keeps two years of sales in an old system tha
 | R7 | Bad data never reaches reports or docs | Quality gate stops the run before publishing | Test `test_lost_rows_are_caught` |
 | R8 | Documentation stays current without manual work | Confluence page rebuilt from table schemas after each run | Page version history shows one version per run |
 | R9 | New files load without anyone pressing a button | Databricks job triggers on file arrival in the landing zone | Job run history |
-| R10 | Cost stays inside a student budget | Single-node job cluster that exists only during a run; $20 monthly budget alert | Azure cost analysis |
+| R10 | Cost stays inside a student budget | Serverless job compute billed only while tasks run; Data Factory copies only new files; $20 monthly budget alert | Budget alert never fired |
 
 ## Out of scope
 
-Real-time point-of-sale streaming, customer personal data beyond ID and country, and forecasting (a planned next step, see [decisions.md](decisions.md)).
+Real-time point-of-sale streaming and customer personal data beyond ID and country.

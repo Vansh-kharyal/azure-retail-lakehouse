@@ -14,7 +14,7 @@
 
 # COMMAND ----------
 
-from retail_lakehouse.catalog_docs import to_confluence
+from retail_lakehouse.catalog_docs import to_confluence, to_markdown
 from retail_lakehouse.confluence import ConfluenceClient
 
 PAGE_TITLE = "Retail Lakehouse: Data Dictionary and Quality Report"
@@ -29,6 +29,11 @@ display(spark.table(settings.table("ops", "dq_results")).filter(f"run_id = '{run
 print(f"Unity Catalog descriptions and tags applied: {P.apply_catalog_docs(spark, settings)} statements")
 summary = P.summarize(spark, settings, run_id, results, environment="Azure Databricks")
 P.gate(results)  # raises DataQualityError if any blocking check failed
+
+# The same content as Markdown, kept in a table so docs/data_dictionary.md in the repo can be
+# refreshed from the latest passing run (scripts/pull_data_dictionary.ps1).
+P.write_table(spark.createDataFrame([(run_id, to_markdown(summary))], "run_id string, markdown string"),
+              settings, "ops.docs_snapshot")
 
 # COMMAND ----------
 
