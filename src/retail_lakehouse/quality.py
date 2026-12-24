@@ -16,6 +16,9 @@ from pyspark.sql import functions as F
 
 from .transforms import SilverResult
 
+# A single sale line above this is unusual enough for a person to check (warning only).
+BIG_SALE_LINE_GBP = 25000
+
 
 @dataclass
 class CheckResult:
@@ -132,6 +135,11 @@ def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFram
     f_net = fact.filter(F.col("line_type").isin("sale", "cancellation")).agg(F.sum("line_amount")).first()[0] or 0
     results.append(equals("reconcile:monthly_revenue", "gold.mart_monthly_revenue", m, f_net,
                           "Monthly revenue mart adds up to the fact table.", tolerance=0.005))
+    big = fact.filter((F.col("line_type") == "sale") & (F.col("line_amount") > BIG_SALE_LINE_GBP)).count()
+    results.append(CheckResult("outlier:sale_line_over_25k", "gold.fact_sales", "warn", big == 0,
+                               _fmt(big) + " lines", "0 lines",
+                               "Single sale lines over £25,000 are rare and worth a human look before month-end: "
+                               "in this data every one was an order-entry mistake reversed within minutes."))
     no_rate = fact.filter(F.col("line_amount_cad").isNull()).count()
     results.append(CheckResult("fx:every_line_has_cad", "gold.fact_sales", "error", no_rate == 0,
                                _fmt(no_rate) + " lines", "0 lines",

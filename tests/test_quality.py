@@ -59,3 +59,16 @@ def test_month_without_exchange_rate_is_caught(bronze, spark):
     gold["fact_sales"], gold["mart_monthly_revenue"] = fact, T.mart_monthly_revenue(fact)
     failed = {r.check for r in run_checks(bronze, silver, gold) if not r.passed}
     assert "fx:every_line_has_cad" in failed
+
+
+def test_very_large_sale_line_is_flagged_but_does_not_block(bronze, spark):
+    from pyspark.sql import functions as F
+    silver = T.build_silver(bronze)
+    gold = gold_tables(silver.lines)
+    clean = {r.check: r for r in run_checks(bronze, silver, gold)}
+    assert clean["outlier:sale_line_over_25k"].passed
+    big = gold["fact_sales"].withColumn(
+        "line_amount", F.when(F.col("invoice") == "1002", F.lit(30000).cast("decimal(18,3)")).otherwise(F.col("line_amount")))
+    gold["fact_sales"] = big
+    flagged = {r.check: r for r in run_checks(bronze, silver, gold)}["outlier:sale_line_over_25k"]
+    assert not flagged.passed and flagged.severity == "warn"
