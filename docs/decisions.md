@@ -72,7 +72,19 @@ Alternatives considered: one rate for the whole period (simpler, but £1 moved b
 
 **Known limit.** Manual credit notes (`M`) are ambiguous: most correct fees, but one (C556445) reverses a C$62K product sale entered 3 minutes earlier (order 556444). Matching credits back to the sale they reverse would fix it; for one line it is documented, not engineered. The new `outlier:sale_line_over_25k` warning flags that sale for review.
 
+## 15. Forecast with "same month last year", not SARIMA
+
+Finance wants a 12-month revenue outlook. I backtested three methods on the same months, each forecasting one month ahead with only the data before it (`scripts/forecast_backtest.py`):
+
+| Method | Average error, Jun to Nov 2011 |
+|---|---|
+| Same month last year (seasonal naive) | 6.6% |
+| SARIMA (1,0,0)(0,1,0)12 on log revenue | 7.0% |
+| Same month last year x average yearly growth | 8.6% |
+
+With only two years of monthly history there is one year to learn from, so the extra parameters of SARIMA add noise rather than skill, and the growth adjustment over-corrects. The simplest method wins, is easy to explain, and forecast the Jan to Nov 2011 total within 1.9%. Across every month with a year of history its average error is 10.8%, which sets the forecast range (`low_cad`, `high_cad`). A warning check (`forecast:backtest_error`) fires if that error goes above 20%. With a third year of data I would revisit SARIMA or a model with yearly seasonality and growth.
+
 ## Next steps
 
-- A monthly revenue forecast mart (the author has built SARIMA forecasts before; see the portfolio).
-- Power BI semantic model on the Gold star schema, published to a workspace.
+- Power BI report on the Gold star schema.
+- Measure cost per run from the Databricks billing tables.

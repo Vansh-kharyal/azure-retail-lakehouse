@@ -18,6 +18,8 @@ from .transforms import SilverResult
 
 # A single sale line above this is unusual enough for a person to check (warning only).
 BIG_SALE_LINE_GBP = 25000
+# Above this average monthly backtest error the forecast needs a rethink (warning only).
+MAX_FORECAST_MAPE = 0.20
 
 
 @dataclass
@@ -140,6 +142,12 @@ def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFram
                                _fmt(big) + " lines", "0 lines",
                                "Single sale lines over £25,000 are rare and worth a human look before month-end: "
                                "in this data every one was an order-entry mistake reversed within minutes."))
+    if "mart_revenue_forecast" in gold:
+        mape = gold["mart_revenue_forecast"].agg(F.max("backtest_mape")).first()[0]
+        ok = mape is not None and mape <= MAX_FORECAST_MAPE
+        results.append(CheckResult("forecast:backtest_error", "gold.mart_revenue_forecast", "warn", ok,
+                                   "n/a" if mape is None else f"{mape:.1%}", f"at most {MAX_FORECAST_MAPE:.0%}",
+                                   "The forecast model's average monthly error on past months is still acceptable."))
     no_rate = fact.filter(F.col("line_amount_cad").isNull()).count()
     results.append(CheckResult("fx:every_line_has_cad", "gold.fact_sales", "error", no_rate == 0,
                                _fmt(no_rate) + " lines", "0 lines",

@@ -21,6 +21,7 @@ from .quality import CheckResult, raise_on_failure, run_checks, to_dataframe
 GOLD_TABLES = [
     "fact_sales", "dim_date", "dim_customer", "dim_product", "ref_fx_gbp_cad",
     "mart_monthly_revenue", "mart_customer_rfm", "mart_cohort_retention", "mart_product_performance",
+    "mart_revenue_forecast",
 ]
 DOC_TABLES = (["bronze.sales_raw", "silver.sales_lines", "silver.quarantine", "silver.duplicates"]
               + [f"gold.{t}" for t in GOLD_TABLES] + ["ops.dq_results"])
@@ -144,6 +145,7 @@ def build_gold_tables(spark: SparkSession, s: Settings) -> None:
     write_table(T.dim_product(lines), s, "gold.dim_product")
     fact = spark.table(s.table("gold", "fact_sales"))
     write_table(T.mart_monthly_revenue(fact), s, "gold.mart_monthly_revenue")
+    write_table(T.mart_revenue_forecast(spark.table(s.table("gold", "mart_monthly_revenue"))), s, "gold.mart_revenue_forecast")
     write_table(T.mart_customer_rfm(fact), s, "gold.mart_customer_rfm")
     write_table(T.mart_cohort_retention(fact), s, "gold.mart_cohort_retention")
     write_table(T.mart_product_performance(fact, spark.table(s.table("gold", "dim_product"))), s,

@@ -374,3 +374,58 @@ def mart_product_performance(fact: DataFrame, products: DataFrame) -> DataFrame:
         agg.withColumn("cancel_rate", F.round(F.try_divide(F.col("units_cancelled"), F.col("units_sold")), 4))
         .withColumn("revenue_rank", F.dense_rank().over(Window.orderBy(F.desc("gross_sales"))))
     )
+
+
+# ---------------------------------------------------------------- Gold: forecast
+
+FORECAST_MODEL = "seasonal_naive"
+
+
+def mart_revenue_forecast(monthly: DataFrame, horizon: int = 12) -> DataFrame:
+    """Monthly net revenue forecast (CAD) using last year's value for the same month.
+
+    With two years of history this simple model beat SARIMA and a growth-adjusted
+    version in backtests (scripts/forecast_backtest.py, decision 15). Output rows:
+    - backtest: each past month that has a value 12 months earlier, with the
+      forecast that model would have made and its error;
+    - forecast: the next `horizon` months, with a range of +/- the backtest
+      mean absolute percentage error (MAPE).
+    The partial final month is left out of both.
+    """
+    rows = (
+        monthly.filter(~F.col("is_partial_month"))
+        .select("month", F.col("net_product_revenue_cad").cast("double").alias("v"))
+        .orderBy("month")
+        .collect()
+    )
+    actual = {r["month"]: r["v"] for r in rows}
+
+    def shift(d: date, months: int) -> date:
+        m = d.month - 1 + months
+        return date(d.year + m // 12, m % 12 + 1, 1)
+
+    out, errors = [], []
+    for m, v in actual.items():
+        base = actual.get(shift(m, -12))
+        if base is None:
+            continue
+        err = (base - v) / v
+        errors.append(abs(err))
+        out.append((m, "backtest", v, base, None, None, round(err, 4)))
+    mape = sum(errors) / len(errors) if errors else None
+    last = max(actual) if actual else None
+    for i in range(1, horizon + 1 if last else 1):
+        m = shift(last, i)
+        f = actual.get(shift(m, -12))
+        if f is None:
+            break
+        low, high = (f * (1 - mape), f * (1 + mape)) if mape is not None else (None, None)
+        out.append((m, "forecast", None, f, low, high, None))
+    schema = ("month date, row_type string, actual_cad double, forecast_cad double, "
+              "low_cad double, high_cad double, error_pct double")
+    df = monthly.sparkSession.createDataFrame(out, schema)
+    return (
+        df.withColumn("model", F.lit(FORECAST_MODEL))
+        .withColumn("backtest_mape", F.lit(round(mape, 4) if mape is not None else None).cast("double"))
+        .orderBy("month")
+    )

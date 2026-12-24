@@ -125,3 +125,22 @@ def test_reversed_fees_are_not_product_cancellations(spark):
     types = {r.invoice: r.line_type for r in T.add_line_type(df).collect()}
     assert types == {"C2001": "non_product", "C2002": "non_product", "C2003": "cancellation",
                      "A2004": "adjustment", "2005": "non_product"}
+
+
+def test_revenue_forecast_uses_same_month_last_year(spark):
+    from datetime import date
+    months = [date(2009 + (11 + i) // 12, (11 + i) % 12 + 1, 1) for i in range(25)]  # Dec 2009 .. Dec 2011
+    vals = [100.0 + (i % 12) * 10 + (5 if i >= 12 else 0) for i in range(25)]
+    monthly = spark.createDataFrame(
+        [(m, v, i == 24) for i, (m, v) in enumerate(zip(months, vals))],
+        "month date, net_product_revenue_cad double, is_partial_month boolean",
+    )
+    rows = T.mart_revenue_forecast(monthly).collect()
+    back = [r for r in rows if r.row_type == "backtest"]
+    fut = [r for r in rows if r.row_type == "forecast"]
+    assert len(back) == 12                                  # Dec 2010 .. Nov 2011 (partial Dec 2011 left out)
+    assert back[0].forecast_cad == 100.0 and back[0].actual_cad == 105.0
+    assert len(fut) == 12 and fut[0].month == date(2011, 12, 1)
+    assert fut[0].forecast_cad == 105.0                     # Dec 2010 actual
+    mape = back[0].backtest_mape
+    assert abs(fut[0].low_cad - 105.0 * (1 - mape)) < 1e-9

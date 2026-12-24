@@ -29,6 +29,8 @@ TABLE_DOCS = {
     "gold.mart_customer_rfm": "Customer view: recency, frequency and spend scores (1 to 5) and a segment name.",
     "gold.mart_cohort_retention": "Customer view: share of each month's new customers who buy again in later months.",
     "gold.mart_product_performance": "Merchandising view: units, sales, cancellation rate and rank by product.",
+    "gold.mart_revenue_forecast": ("Finance view: next 12 months of net revenue (CAD) from last year's same month, "
+                                   "plus a backtest of that model on past months."),
     "ops.dq_results": "Every data quality check from every run: what was checked, what was found, pass or fail.",
 }
 
@@ -69,6 +71,14 @@ COLUMN_DOCS = {
     "other_charges_cad": "other_charges in CAD.",
     "avg_order_value_cad": "avg_order_value in CAD.",
     "monetary_cad": "monetary in CAD.",
+    "row_type": "backtest (a past month, with the forecast the model would have made) or forecast (a future month).",
+    "actual_cad": "Actual net product revenue in CAD (backtest rows only).",
+    "forecast_cad": "Forecast net product revenue in CAD.",
+    "low_cad": "Low end of the forecast range: forecast x (1 - backtest_mape).",
+    "high_cad": "High end of the forecast range: forecast x (1 + backtest_mape).",
+    "error_pct": "(forecast - actual) / actual for a backtest month.",
+    "model": "Forecast method used.",
+    "backtest_mape": "Average absolute % error of the model across all backtest months.",
     "orders": "Distinct sale invoices.",
     "customers": "Distinct known customers.",
     "avg_order_value": "gross_sales / orders, GBP.",
