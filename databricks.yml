@@ -15,8 +15,18 @@ variables:
   trigger_status:
     description: PAUSED until the first manual run passes, then UNPAUSED to run on every new file
     default: PAUSED
+  warehouse_id:
+    description: SQL warehouse that runs the dashboard queries
+    lookup:
+      warehouse: Serverless Starter Warehouse
 
 resources:
+  dashboards:
+    retail_dashboard:
+      display_name: "Retail Lakehouse: Sales and Data Health"
+      file_path: ./dashboards/retail_lakehouse.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+
   jobs:
     retail_pipeline:
       name: retail-lakehouse-pipeline

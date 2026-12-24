@@ -1,0 +1,636 @@
+{
+  "datasets": [
+    {
+      "name": "kpis",
+      "displayName": "Kpis",
+      "queryLines": [
+        "SELECT ROUND(SUM(net_product_revenue_cad) / 1e6, 1) AS net_revenue_m,\n",
+        "       SUM(orders) AS orders,\n",
+        "       ROUND(SUM(gross_sales_cad) / SUM(orders), 0) AS avg_order_cad,\n",
+        "       (SELECT COUNT(*) FROM retail.gold.dim_customer WHERE NOT is_guest) AS customers\n",
+        "FROM retail.gold.mart_monthly_revenue\n"
+      ]
+    },
+    {
+      "name": "monthly",
+      "displayName": "Monthly",
+      "queryLines": [
+        "SELECT month, 'Actual' AS series, net_product_revenue_cad AS revenue_cad\n",
+        "FROM retail.gold.mart_monthly_revenue WHERE NOT is_partial_month\n",
+        "UNION ALL\n",
+        "SELECT month, 'Forecast' AS series, forecast_cad FROM retail.gold.mart_revenue_forecast WHERE row_type = 'forecast'\n"
+      ]
+    },
+    {
+      "name": "segments",
+      "displayName": "Segments",
+      "queryLines": [
+        "SELECT segment, COUNT(*) AS customers, ROUND(SUM(monetary_cad)) AS spend_cad\n",
+        "FROM retail.gold.mart_customer_rfm GROUP BY segment\n"
+      ]
+    },
+    {
+      "name": "retention",
+      "displayName": "Retention",
+      "queryLines": [
+        "SELECT months_since_first, ROUND(AVG(retention_rate) * 100, 1) AS pct_still_buying\n",
+        "FROM retail.gold.mart_cohort_retention WHERE months_since_first BETWEEN 1 AND 12\n",
+        "GROUP BY months_since_first\n"
+      ]
+    },
+    {
+      "name": "products",
+      "displayName": "Products",
+      "queryLines": [
+        "SELECT description, ROUND(gross_sales_cad) AS gross_sales_cad, cancel_rate\n",
+        "FROM retail.gold.mart_product_performance ORDER BY gross_sales_cad DESC LIMIT 10\n"
+      ]
+    },
+    {
+      "name": "quality",
+      "displayName": "Quality",
+      "queryLines": [
+        "SELECT CASE WHEN passed THEN 'PASS' WHEN severity = 'warn' THEN 'WARN' ELSE 'FAIL' END AS result,\n",
+        "       `check`, `table`, observed, expected, checked_at\n",
+        "FROM retail.ops.dq_results\n",
+        "WHERE run_id = (SELECT run_id FROM retail.ops.dq_results ORDER BY checked_at DESC LIMIT 1)\n"
+      ]
+    },
+    {
+      "name": "runs",
+      "displayName": "Runs",
+      "queryLines": [
+        "SELECT run_id, MAX(checked_at) AS checked_at, COUNT(*) AS checks,\n",
+        "       SUM(CASE WHEN passed THEN 1 ELSE 0 END) AS passed\n",
+        "FROM retail.ops.dq_results GROUP BY run_id\n"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "sales",
+      "displayName": "Sales",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Retail sales: Dec 2009 to Dec 2011",
+                "Built from the Gold layer of the lakehouse. Money in Canadian dollars at Bank of Canada monthly rates."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "k_rev",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "net_revenue_m",
+                      "expression": "`net_revenue_m`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "net_revenue_m",
+                  "displayName": "Net product revenue (C$ millions)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Net product revenue (C$ millions)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "k_orders",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "orders",
+                      "expression": "`orders`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "orders",
+                  "displayName": "Orders"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Orders"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "k_aov",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "avg_order_cad",
+                      "expression": "`avg_order_cad`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "avg_order_cad",
+                  "displayName": "Average order (C$)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Average order (C$)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 1,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "k_cust",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "kpis",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "customers",
+                      "expression": "`customers`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "customers",
+                  "displayName": "Customers with an ID"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Customers with an ID"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_monthly",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "monthly",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "month",
+                      "expression": "`month`"
+                    },
+                    {
+                      "name": "revenue_cad",
+                      "expression": "`revenue_cad`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "month",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Month"
+                },
+                "y": {
+                  "fieldName": "revenue_cad",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Net revenue (C$)"
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Series"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Monthly net revenue and 12-month forecast (C$)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "c_segments",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "segments",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "segment",
+                      "expression": "`segment`"
+                    },
+                    {
+                      "name": "spend_cad",
+                      "expression": "`spend_cad`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "segment",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Segment"
+                },
+                "y": {
+                  "fieldName": "spend_cad",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Spend (C$)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Customer spend by segment (C$)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "c_retention",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "retention",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "months_since_first",
+                      "expression": "`months_since_first`"
+                    },
+                    {
+                      "name": "pct_still_buying",
+                      "expression": "`pct_still_buying`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "months_since_first",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Months since first order"
+                },
+                "y": {
+                  "fieldName": "pct_still_buying",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "% still buying"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Share of new customers still buying, by months since first order (%)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "t_products",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "products",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "description",
+                      "expression": "`description`"
+                    },
+                    {
+                      "name": "gross_sales_cad",
+                      "expression": "`gross_sales_cad`"
+                    },
+                    {
+                      "name": "cancel_rate",
+                      "expression": "`cancel_rate`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "description",
+                    "displayName": "Product"
+                  },
+                  {
+                    "fieldName": "gross_sales_cad",
+                    "displayName": "Gross sales (C$)"
+                  },
+                  {
+                    "fieldName": "cancel_rate",
+                    "displayName": "Cancel rate"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Top 10 products"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 6,
+            "height": 6
+          }
+        }
+      ]
+    },
+    {
+      "name": "health",
+      "displayName": "Data health",
+      "layout": [
+        {
+          "widget": {
+            "name": "h_title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "# Data health",
+                "Results of the quality gate from the latest pipeline run. A FAIL on a blocking check stops the run before anything is published."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_runs",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "runs",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "checked_at",
+                      "expression": "`checked_at`"
+                    },
+                    {
+                      "name": "passed",
+                      "expression": "`passed`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "checked_at",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Run time"
+                },
+                "y": {
+                  "fieldName": "passed",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Checks passed"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Checks passed per run"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "t_quality",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "quality",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "result",
+                      "expression": "`result`"
+                    },
+                    {
+                      "name": "check",
+                      "expression": "`check`"
+                    },
+                    {
+                      "name": "table",
+                      "expression": "`table`"
+                    },
+                    {
+                      "name": "observed",
+                      "expression": "`observed`"
+                    },
+                    {
+                      "name": "expected",
+                      "expression": "`expected`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "result",
+                    "displayName": "Result"
+                  },
+                  {
+                    "fieldName": "check",
+                    "displayName": "Check"
+                  },
+                  {
+                    "fieldName": "table",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "observed",
+                    "displayName": "Found"
+                  },
+                  {
+                    "fieldName": "expected",
+                    "displayName": "Expected"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Latest run: every check"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 6,
+            "height": 12
+          }
+        }
+      ]
+    }
+  ]
+}
