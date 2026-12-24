@@ -1,54 +1,56 @@
 /// gold.mart_cohort_retention: share of each first-purchase cohort that bought again N months later.
 table 'Cohort Retention'
-	lineageTag: 3412daf4-62f3-4350-8377-1c0723469b21
+	lineageTag: c7986910-f699-4677-ad93-6feaf4616d80
 
 	/// Simple average of the cohorts' retention rates. Use per month since first purchase, as in the line chart.
 	measure 'Avg Retention' = AVERAGE ( 'Cohort Retention'[Retention Rate] )
 		formatString: 0.0%
-		lineageTag: ce725c82-5dfc-4496-9bc0-470b1714eddd
+		lineageTag: 8f8dfe9c-8775-453a-a4b6-f5360cda34a5
 
 	/// Chart title with month-1 retention.
 	measure 'Title Retention' = FORMAT ( [Month 1 Retention], "0%" ) & " of new customers buy again the next month"
 		displayFolder: Titles
-		lineageTag: 977ea661-d00a-472e-90ee-f7b34d29091e
+		lineageTag: cddad581-40af-4faa-8b75-8fd74e065256
 
 	/// Share of a new cohort that buys again the month after its first purchase (simple average across cohorts).
 	measure 'Month 1 Retention' = CALCULATE ( [Avg Retention], 'Cohort Retention'[Months Since First] = 1 )
 		formatString: 0.0%
-		lineageTag: dcafda10-a18c-4482-ad28-d87b6f149935
+		lineageTag: 9b2fb4e1-aae7-4993-ad94-be882f9578a6
 
 	column 'Cohort Month'
 		dataType: dateTime
 		formatString: mmm yyyy
-		lineageTag: 805fad30-2f52-4386-9351-2599446da954
+		lineageTag: 8511c9c0-7f33-49a1-afbf-b00109bb37a8
 		summarizeBy: none
 		sourceColumn: Cohort Month
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column 'Months Since First'
 		dataType: int64
 		formatString: 0
-		lineageTag: 922e8211-33bc-47ea-9167-969a0b5007e2
+		lineageTag: 87db4b64-a97f-441c-99a9-ec44a4cbcdf7
 		summarizeBy: none
 		sourceColumn: Months Since First
 
 	column 'Returning Customers'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 22b02c73-c229-4def-9c2c-01c0e3547bc9
+		lineageTag: f194a554-4233-48a5-9fd0-4b93eaa5554a
 		summarizeBy: none
 		sourceColumn: Returning Customers
 
 	column 'Cohort Size'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 29fe3728-7882-45bd-b6b6-f2335d338a46
+		lineageTag: dac46216-0284-4a97-9ccb-968cd136eeea
 		summarizeBy: none
 		sourceColumn: Cohort Size
 
 	column 'Retention Rate'
 		dataType: double
 		formatString: 0.0%
-		lineageTag: e5a7c0e1-0214-4ca7-b9b8-b33c6f00ec8d
+		lineageTag: 2bc7d23e-c269-4557-9445-87254a2025fe
 		summarizeBy: none
 		sourceColumn: Retention Rate
 
@@ -56,11 +58,12 @@ table 'Cohort Retention'
 		mode: import
 		source =
 				let
-				    Source = Csv.Document(File.Contents(DataFolder & "\cohort_retention.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
-				    Kept = Table.SelectColumns(Promoted, {"cohort_month", "months_since_first", "customers", "cohort_size", "retention_rate"}),
-				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
-				    Renamed = Table.RenameColumns(Blanks, {{"cohort_month", "Cohort Month"}, {"months_since_first", "Months Since First"}, {"customers", "Returning Customers"}, {"cohort_size", "Cohort Size"}, {"retention_rate", "Retention Rate"}}),
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Data = Lakehouse{[Name = "gold", Kind = "Schema"]}[Data]{[Name = "mart_cohort_retention"]}[Data],
+				    Kept = Table.SelectColumns(Data, {"cohort_month", "months_since_first", "customers", "cohort_size", "retention_rate"}),
+				    Utc = Table.TransformColumns(Kept, {{"cohort_month", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}}),
+				    Renamed = Table.RenameColumns(Utc, {{"cohort_month", "Cohort Month"}, {"months_since_first", "Months Since First"}, {"customers", "Returning Customers"}, {"cohort_size", "Cohort Size"}, {"retention_rate", "Retention Rate"}}),
 				    Typed = Table.TransformColumnTypes(Renamed, {{"Cohort Month", type date}, {"Months Since First", Int64.Type}, {"Returning Customers", Int64.Type}, {"Cohort Size", Int64.Type}, {"Retention Rate", type number}}, "en-US")
 				in
 				    Typed

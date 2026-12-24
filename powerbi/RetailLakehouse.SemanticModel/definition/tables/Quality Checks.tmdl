@@ -1,26 +1,26 @@
 /// ops.dq_results for the latest pipeline run.
 table 'Quality Checks'
-	lineageTag: 5adb7588-b134-452b-a52b-fa391a487f55
+	lineageTag: 87e3e881-d0f3-4f37-8c3c-7cbd41add149
 
 	/// Quality checks in the latest run.
 	measure 'Checks Run' = COUNTROWS ( 'Quality Checks' ) + 0
 		formatString: #,0
-		lineageTag: a5066ab8-e46a-4960-b389-fa82b8ce0617
+		lineageTag: 13d69829-d6e7-4b77-816e-ce81cf019c94
 
 	/// Checks that passed.
 	measure 'Checks Passed' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = TRUE () ) + 0
 		formatString: #,0
-		lineageTag: 9a2ee955-3ae5-4803-97dc-256695a8e2d9
+		lineageTag: ea08833e-948d-4cc0-95ed-e540da86cd93
 
 	/// Failed checks that warn but do not block publishing.
 	measure Warnings = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE (), 'Quality Checks'[Severity] = "warn" ) + 0
 		formatString: #,0
-		lineageTag: d94b7eb2-e773-401b-a712-59da6827be59
+		lineageTag: 54b3cdbf-29c1-402f-99ef-74513a592d32
 
 	/// Failed checks that stop publishing. Should always be 0 on a published run.
 	measure 'Blocking Failures' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE (), 'Quality Checks'[Severity] = "error" ) + 0
 		formatString: #,0
-		lineageTag: 86573766-47fa-4b81-a7b4-00219179f6ab
+		lineageTag: d2a31a38-d9d8-42a5-b2ce-170f21a679c7
 
 	/// Chart title summarising the latest quality gate in plain words.
 	measure 'Title Quality' =
@@ -28,20 +28,20 @@ table 'Quality Checks'
 			VAR Failed = [Blocking Failures]
 			RETURN IF ( Failed = 0, "Every critical check passed. ", Failed & IF ( Failed = 1, " critical check failed. ", " critical checks failed. " ) ) & IF ( Items = 0, "Nothing needs review.", Items & IF ( Items = 1, " item needs", " items need" ) & " a look." )
 		displayFolder: Titles
-		lineageTag: 50bc783d-f703-4cc9-b52e-5936876a2bdc
+		lineageTag: 74c1e839-0b42-4e51-9104-c916d0fb866d
 
 	/// Plain verdict: the pipeline only publishes when every critical check passes.
 	measure 'Data Status' = IF ( [Blocking Failures] = 0, "Ready to use", "On hold" )
-		lineageTag: 5efb06fd-324f-42bc-b9e6-16e245455cf2
+		lineageTag: ab9276ad-a319-4745-b4cf-a2a2c445d8d9
 
 	/// Critical (publish-blocking) checks passed, as text such as 20 of 20.
 	measure 'Critical Checks Passed' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Severity] = "error", 'Quality Checks'[Passed] = TRUE () ) + 0 & " of " & CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Severity] = "error" ) + 0
-		lineageTag: 056ab909-be9c-4647-8384-3503c37bcb9f
+		lineageTag: 0276c94d-256a-47e2-b057-d9010bef425f
 
 	/// Checks that did not pass and need a person to look.
 	measure 'Items To Review' = [Warnings] + [Blocking Failures]
 		formatString: #,0
-		lineageTag: 8aeca371-f01c-4c26-9bd2-66f171755700
+		lineageTag: e736d86c-5c06-4b7d-bf6d-86e4852dd1f9
 
 	/// Share of source rows that ended up in a known place (clean, set aside or duplicate).
 	measure 'Source Rows Accounted For' =
@@ -49,81 +49,81 @@ table 'Quality Checks'
 			VAR RowsExpected = CALCULATE ( MAX ( 'Quality Checks'[Expected] ), 'Quality Checks'[Check] = "migration:bronze_accounted_for" )
 			RETURN DIVIDE ( VALUE ( SUBSTITUTE ( RowsSeen, ",", "" ) ), VALUE ( SUBSTITUTE ( RowsExpected, ",", "" ) ) )
 		formatString: 0%
-		lineageTag: 2b39d981-557e-428d-8a25-3c3ccd432694
+		lineageTag: 33c801ae-3ca2-475a-9d4e-b0ea2a7068ef
 
 	/// Passed checks, blank when none (for charts).
 	measure 'Passed Checks' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = TRUE () )
 		formatString: #,0
-		lineageTag: c2b03c1d-686c-416a-85e8-5d900fed9008
+		lineageTag: 0537325e-9228-4fd1-acd0-db056d8e8065
 
 	/// Checks that did not pass, blank when none (for charts).
 	measure 'Checks To Review' = CALCULATE ( COUNTROWS ( 'Quality Checks' ), 'Quality Checks'[Passed] = FALSE () )
 		formatString: #,0
-		lineageTag: e14a0e06-ec99-43ee-8946-9fc7f3c6b53a
+		lineageTag: 2c88e7d1-c0d0-4f95-9c68-4be04869fb0c
 
 	/// Table title with the time of the latest run.
 	measure 'Title Quality Detail' = "What we checked on " & FORMAT ( MAX ( 'Quality Checks'[Checked At] ), "d mmm yyyy, h:mm AM/PM" ) & " UTC"
 		displayFolder: Titles
-		lineageTag: 43bea13b-af6a-4921-8bc2-8919fb912595
+		lineageTag: 5ffb0f31-5a2d-4417-a3f2-fc1dc02d4587
 
 	column 'Run ID'
 		dataType: string
-		lineageTag: 84871984-a26b-49e2-bc46-24c8ad4be666
+		lineageTag: d07da124-7870-4e0d-adcb-1fa37cebf063
 		summarizeBy: none
 		sourceColumn: Run ID
 
 	column Check
 		dataType: string
-		lineageTag: ea4cfc57-07b2-4c6b-a354-7086adab8b7f
+		lineageTag: 8f0fe8f2-0018-4dbd-9da0-bcb5fc634548
 		summarizeBy: none
 		sourceColumn: Check
 
 	column Table
 		dataType: string
-		lineageTag: 137cbe68-9232-4468-9f96-4c1502b78ba0
+		lineageTag: bfc44864-27d7-4cbc-942b-2f0da22e6d86
 		summarizeBy: none
 		sourceColumn: Table
 
 	column Severity
 		dataType: string
-		lineageTag: defce27e-6787-459c-ac85-b700bbe253d0
+		lineageTag: 6a0fee48-fac9-4f1a-a22f-e5f9a0165c95
 		summarizeBy: none
 		sourceColumn: Severity
 
 	column Passed
 		dataType: boolean
-		lineageTag: be144488-4f27-45c9-8e5f-286ca6469656
+		lineageTag: 44a5b656-eb35-440c-a5c2-d50b6f87afad
 		summarizeBy: none
 		sourceColumn: Passed
 
 	column Description
 		dataType: string
-		lineageTag: 0b4c7ebc-3423-4de7-aa74-d245eb8dde01
+		lineageTag: 7c8a6fc9-a6df-47f8-a6e7-308537d0f73d
 		summarizeBy: none
 		sourceColumn: Description
 
 	column Observed
 		dataType: string
-		lineageTag: 4e24cd6c-d701-4491-a73d-8469a51f3791
+		lineageTag: 95d38abe-3569-4bb2-af5b-6d365ebf45b9
 		summarizeBy: none
 		sourceColumn: Observed
 
 	column Expected
 		dataType: string
-		lineageTag: 4d59fa58-ba12-4a7e-a8c6-8435c76e07cb
+		lineageTag: d52d0f84-bbd4-46c0-a257-cc5454df4f7b
 		summarizeBy: none
 		sourceColumn: Expected
 
 	column 'Checked At'
 		dataType: dateTime
 		formatString: yyyy-mm-dd hh:nn
-		lineageTag: 5e4297df-a2dd-4ca0-bfd6-c8290ccf90cb
+		lineageTag: 7684e4a3-a02e-4cc8-bcc5-1eb771029760
 		summarizeBy: none
 		sourceColumn: Checked At
 
 	column Area
 		dataType: string
-		lineageTag: 271ed6c2-8481-4db5-a295-d4d20c6192d8
+		lineageTag: 3c8f0aef-9e04-4d18-93ec-eeb7ef634794
 		summarizeBy: none
 		sourceColumn: Area
 		sortByColumn: 'Area Order'
@@ -132,7 +132,7 @@ table 'Quality Checks'
 		dataType: double
 		isHidden
 		formatString: 0
-		lineageTag: 9b0d0ae2-bec0-40d5-aaf4-e37f2776e331
+		lineageTag: e3921f45-1704-4e7a-8dc8-0d3b1c08d942
 		summarizeBy: sum
 		sourceColumn: Area Order
 
@@ -140,19 +140,19 @@ table 'Quality Checks'
 
 	column 'What We Checked'
 		dataType: string
-		lineageTag: 499bbb0f-6af1-4881-8285-3511b77b676c
+		lineageTag: ca580ed3-c700-46c9-b701-96c0ae5c7a50
 		summarizeBy: none
 		sourceColumn: What We Checked
 
 	column Result
 		dataType: string
-		lineageTag: a468ea22-63b2-4180-828d-f5de81f4948b
+		lineageTag: b99483a0-695b-47d4-a085-943c648910ef
 		summarizeBy: none
 		sourceColumn: Result
 
 	column Status
 		dataType: string
-		lineageTag: 9b1ae7e3-62bf-4326-9df1-eb8aa4924625
+		lineageTag: df70d6dc-1500-4150-9bd2-b54b8b14d812
 		summarizeBy: none
 		sourceColumn: Status
 		sortByColumn: 'Status Order'
@@ -161,7 +161,7 @@ table 'Quality Checks'
 		dataType: int64
 		isHidden
 		formatString: 0
-		lineageTag: 70cebe2c-23a5-4246-846e-50cb836246d9
+		lineageTag: 4f09431e-a56c-4d28-bd84-eef84ddcc26a
 		summarizeBy: none
 		sourceColumn: Status Order
 
@@ -169,11 +169,12 @@ table 'Quality Checks'
 		mode: import
 		source =
 				let
-				    Source = Csv.Document(File.Contents(DataFolder & "\quality_checks.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
-				    Kept = Table.SelectColumns(Promoted, {"run_id", "check_name", "table_name", "severity", "passed", "description", "observed", "expected", "checked_at"}),
-				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
-				    Renamed = Table.RenameColumns(Blanks, {{"run_id", "Run ID"}, {"check_name", "Check"}, {"table_name", "Table"}, {"severity", "Severity"}, {"passed", "Passed"}, {"description", "Description"}, {"observed", "Observed"}, {"expected", "Expected"}, {"checked_at", "Checked At"}}),
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Data = Lakehouse{[Name = "ops", Kind = "Schema"]}[Data]{[Name = "bi_quality_latest"]}[Data],
+				    Kept = Table.SelectColumns(Data, {"run_id", "check_name", "table_name", "severity", "passed", "description", "observed", "expected", "checked_at"}),
+				    Utc = Table.TransformColumns(Kept, {{"checked_at", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}}),
+				    Renamed = Table.RenameColumns(Utc, {{"run_id", "Run ID"}, {"check_name", "Check"}, {"table_name", "Table"}, {"severity", "Severity"}, {"passed", "Passed"}, {"description", "Description"}, {"observed", "Observed"}, {"expected", "Expected"}, {"checked_at", "Checked At"}}),
 				    Typed = Table.TransformColumnTypes(Renamed, {{"Run ID", type text}, {"Check", type text}, {"Table", type text}, {"Severity", type text}, {"Passed", type logical}, {"Description", type text}, {"Observed", type text}, {"Expected", type text}, {"Checked At", type datetime}}, "en-US"),
 				    Labels = #table(type table [Key = text, Area = text, #"Area Order" = Int64.Type, #"What We Checked" = text, PassText = text, FailText = text], {{"migration:source_to_bronze", "Every row arrived", 1, "All rows in the source files were loaded", "{observed} of {expected} rows loaded", "Only {observed} of {expected} rows loaded"}, {"migration:bronze_accounted_for", "Every row arrived", 1, "Every loaded row is accounted for: clean, set aside or duplicate", "{observed} of {expected} rows accounted for", "{observed} of {expected} rows accounted for"}, {"share:quarantined", "Every row arrived", 1, "Rows set aside as unreadable stay under 2%", "{observed} set aside", "{observed} set aside, over the 2% limit"}, {"reconcile:row_count", "Totals add up", 2, "The report has one row per clean sales line", "{observed} rows on both sides", "{observed} rows, expected {expected}"}, {"reconcile:total_amount", "Totals add up", 2, "Sales total matches the cleaned data to the cent", "£{observed} on both sides", "£{observed}, expected £{expected}"}, {"reconcile:monthly_revenue", "Totals add up", 2, "Monthly totals add up to the sales total (pounds)", "£{observed} on both sides", "£{observed}, expected £{expected}"}, {"reconcile:monthly_revenue_cad", "Totals add up", 2, "Monthly totals add up in Canadian dollars", "CAD ${observed} on both sides", "CAD ${observed}, expected CAD ${expected}"}, {"not_null:invoice", "No missing values", 3, "Every sale has an invoice number", "None missing", "{observed} missing"}, {"not_null:invoice_ts", "No missing values", 3, "Every sale has a date and time", "None missing", "{observed} missing"}, {"not_null:stock_code", "No missing values", 3, "Every sale has a product code", "None missing", "{observed} missing"}, {"not_null:quantity", "No missing values", 3, "Every sale has a quantity", "None missing", "{observed} missing"}, {"not_null:unit_price", "No missing values", 3, "Every sale has a price", "None missing", "{observed} missing"}, {"not_null:country", "No missing values", 3, "Every sale has a country", "None missing", "{observed} missing"}, {"share:no_customer_id", "No missing values", 3, "Guest checkouts (no customer ID) stay under 30%", "{observed}", "{observed}, over the 30% limit"}, {"foreign_key:customer_id", "Links and duplicates", 4, "Every sale links to a known customer", "No broken links", "{observed}"}, {"foreign_key:stock_code", "Links and duplicates", 4, "Every sale links to a known product", "No broken links", "{observed}"}, {"foreign_key:date_key", "Links and duplicates", 4, "Every sale links to a known date", "No broken links", "{observed}"}, {"unique:customer_id", "Links and duplicates", 4, "No customer is listed twice", "No duplicates", "{observed}"}, {"unique:stock_code", "Links and duplicates", 4, "No product is listed twice", "No duplicates", "{observed}"}, {"unique:date_key", "Links and duplicates", 4, "No date is listed twice", "No duplicates", "{observed}"}, {"accepted_values:line_type", "Valid values", 5, "Every line is a sale, cancellation, adjustment or other charge", "No unknown types", "{observed}"}, {"schema:no_rescued_data", "Valid values", 5, "Source files still have the agreed columns", "No changes found", "{observed} with unexpected columns"}, {"fx:every_line_has_cad", "Currency conversion", 6, "Every sale has a pound-to-dollar rate for its month", "All lines converted", "{observed} not converted"}, {"forecast:backtest_error", "Forecast accuracy", 7, "Forecast error on past months stays under 20%", "{observed} average error", "{observed} average error, over the 20% limit"}, {"outlier:sale_line_over_25k", "Unusual orders", 8, "Very large single orders (over £25K) are either cancelled or reviewed", "{observed}", "{observed}. Check the open ones before month-end"}}),
 				    Joined = Table.NestedJoin(Typed, {"Check"}, Labels, {"Key"}, "L", JoinKind.LeftOuter),

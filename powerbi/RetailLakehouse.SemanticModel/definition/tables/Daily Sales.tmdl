@@ -1,49 +1,49 @@
 /// Sales lines summed by day, country and line type. Built from gold.fact_sales.
 table 'Daily Sales'
-	lineageTag: a256841b-cde6-46fe-ac86-dc541e2496c3
+	lineageTag: 3559019d-35b9-44f3-9b77-fc8f6bada83a
 
 	/// Product sales before cancellations, in Canadian dollars.
 	measure 'Gross Sales' = CALCULATE ( SUM ( 'Daily Sales'[Amount CAD] ), 'Daily Sales'[Line Type] = "sale" )
 		formatString: \C\A\D \$#,0.0
-		lineageTag: 3d4bdbc7-8232-45a8-b97b-7a893ca8d17d
+		lineageTag: 3ec4ddcd-d202-4cb0-a15e-47ee70dd04dc
 
 	/// Cancelled product sales (negative), in Canadian dollars.
 	measure Cancellations = CALCULATE ( SUM ( 'Daily Sales'[Amount CAD] ), 'Daily Sales'[Line Type] = "cancellation" )
 		formatString: \C\A\D \$#,0.0
-		lineageTag: d2c642e6-fd03-4f39-893f-cae8d734e1b2
+		lineageTag: cea64cae-b561-4e52-bd59-f43ffccb95ee
 
 	/// Net product revenue: sales minus cancellations. Fees, postage and manual adjustments are left out.
 	measure 'Net Revenue' = [Gross Sales] + [Cancellations]
 		formatString: \C\A\D \$#,0.0
-		lineageTag: 93796c22-c9a4-414b-a562-e82ad148d54c
+		lineageTag: 141a0845-8ee4-4b58-8ae1-40bba37d3909
 
 	/// Number of sale invoices.
 	measure Orders = CALCULATE ( SUM ( 'Daily Sales'[Invoices] ), 'Daily Sales'[Line Type] = "sale" )
 		formatString: #,0
-		lineageTag: 97178abd-64b9-4940-93e2-4b34562e968a
+		lineageTag: 693e5c96-434e-4070-b6ff-3e4a8146227f
 
 	/// Gross sales per sale invoice.
 	measure 'Avg Order Value' = DIVIDE ( [Gross Sales], [Orders] )
 		formatString: \C\A\D \$#,0.00
-		lineageTag: 6557b352-d096-44ec-8428-37775ea9e63e
+		lineageTag: 6c7b3119-6204-4394-9f08-bd527449399d
 
 	/// Cancelled value as a share of gross sales.
 	measure 'Cancellation Rate' = DIVIDE ( - [Cancellations], [Gross Sales] )
 		formatString: 0.0%
-		lineageTag: 86b2cd8d-74cf-4f2c-ba48-eb673005e3ca
+		lineageTag: 4a273278-07ad-4f11-a864-8fae9918226a
 
 	/// Net revenue for the 10 biggest countries in the current selection, blank for the rest.
 	measure 'Net Revenue Top 10 Countries' = IF ( RANKX ( ALLSELECTED ( 'Daily Sales'[Country] ), [Net Revenue] ) <= 10, [Net Revenue] )
 		formatString: \C\A\D \$#,0.0
 		displayFolder: Helpers
-		lineageTag: be39bc24-ab3d-454e-815a-47e5c3380952
+		lineageTag: 9a16defc-b2db-4f1c-9c16-b51a922047f1
 
 	/// Chart title naming the best month in the current selection.
 	measure 'Title Peak Month' =
 			VAR Peak = TOPN ( 1, VALUES ( 'Date'[Month Start] ), [Net Revenue] )
 			RETURN "Peak month: " & FORMAT ( MAXX ( Peak, 'Date'[Month Start] ), "mmmm yyyy" ) & " at CAD $" & FORMAT ( CALCULATE ( [Net Revenue], Peak ) / 1000000, "0.00" ) & "M"
 		displayFolder: Titles
-		lineageTag: e3ed500c-fcd8-4c48-88c7-b1c95a2f0830
+		lineageTag: d880b458-6972-43e3-a9b6-6b94ae5b67a6
 
 	/// Chart title with the biggest country's share of net revenue.
 	measure 'Title Top Country' =
@@ -51,52 +51,54 @@ table 'Daily Sales'
 			VAR Share = DIVIDE ( CALCULATE ( [Net Revenue], TopOne ), CALCULATE ( [Net Revenue], ALLSELECTED ( 'Daily Sales'[Country] ) ) )
 			RETURN MAXX ( TopOne, 'Daily Sales'[Country] ) & " brings " & FORMAT ( Share, "0%" ) & " of net revenue (top 10 countries)"
 		displayFolder: Titles
-		lineageTag: 4cffa06c-35fa-4ec5-a689-46c74e38cc28
+		lineageTag: 46effe10-775f-4435-a4ef-9b9020ba114f
 
 	column 'Sale Date'
 		dataType: dateTime
 		formatString: yyyy-mm-dd
-		lineageTag: 83f6effc-5814-4182-a624-ee3a42368b6c
+		lineageTag: 5249da45-aeed-48e4-ad23-bf3e99bc056c
 		summarizeBy: none
 		sourceColumn: Sale Date
 
+		annotation UnderlyingDateTimeDataType = Date
+
 	column Country
 		dataType: string
-		lineageTag: e98af125-cd2c-45f9-8492-ed7bc86e5f08
+		lineageTag: 44fb2709-4d44-434c-a1ed-2d021833b777
 		summarizeBy: none
 		sourceColumn: Country
 
 	column 'Line Type'
 		dataType: string
-		lineageTag: 2feda7ef-2c23-417d-aebd-ff9a644b2d13
+		lineageTag: 0ca59fe0-cace-495b-9c68-c7c24b585cc8
 		summarizeBy: none
 		sourceColumn: Line Type
 
 	column Invoices
 		dataType: int64
 		formatString: #,0
-		lineageTag: 5269d3dd-b44c-4ec8-ba9b-ea03164f97c2
+		lineageTag: dac3f4c3-bcf6-49e8-8594-b4ce7070b87d
 		summarizeBy: none
 		sourceColumn: Invoices
 
 	column Customers
 		dataType: int64
 		formatString: #,0
-		lineageTag: b34b670e-21ad-4da1-99c5-c14e9fb7e113
+		lineageTag: 3286be6c-1328-4927-b8ad-bd7c33dc2002
 		summarizeBy: none
 		sourceColumn: Customers
 
 	column Units
 		dataType: int64
 		formatString: #,0
-		lineageTag: debb59b1-33c4-4fb8-a96f-86fb434d4ba8
+		lineageTag: 60cbbd41-be35-4e79-93fc-740815bc9d8c
 		summarizeBy: none
 		sourceColumn: Units
 
 	column 'Amount CAD'
 		dataType: decimal
 		formatString: \C\A\D \$#,0
-		lineageTag: 5a0159ea-1b4a-41c2-adb0-e2f065fc7b28
+		lineageTag: c27b9077-7032-4214-899c-2c670740d114
 		summarizeBy: none
 		sourceColumn: Amount CAD
 
@@ -104,11 +106,12 @@ table 'Daily Sales'
 		mode: import
 		source =
 				let
-				    Source = Csv.Document(File.Contents(DataFolder & "\sales_daily.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
-				    Kept = Table.SelectColumns(Promoted, {"sale_date", "country", "line_type", "invoices", "customers", "units", "amount_cad"}),
-				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
-				    Renamed = Table.RenameColumns(Blanks, {{"sale_date", "Sale Date"}, {"country", "Country"}, {"line_type", "Line Type"}, {"invoices", "Invoices"}, {"customers", "Customers"}, {"units", "Units"}, {"amount_cad", "Amount CAD"}}),
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Data = Lakehouse{[Name = "gold", Kind = "Schema"]}[Data]{[Name = "bi_sales_daily"]}[Data],
+				    Kept = Table.SelectColumns(Data, {"sale_date", "country", "line_type", "invoices", "customers", "units", "amount_cad"}),
+				    Utc = Table.TransformColumns(Kept, {{"sale_date", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}}),
+				    Renamed = Table.RenameColumns(Utc, {{"sale_date", "Sale Date"}, {"country", "Country"}, {"line_type", "Line Type"}, {"invoices", "Invoices"}, {"customers", "Customers"}, {"units", "Units"}, {"amount_cad", "Amount CAD"}}),
 				    Typed = Table.TransformColumnTypes(Renamed, {{"Sale Date", type date}, {"Country", type text}, {"Line Type", type text}, {"Invoices", Int64.Type}, {"Customers", Int64.Type}, {"Units", Int64.Type}, {"Amount CAD", Currency.Type}}, "en-US")
 				in
 				    Typed

@@ -1,26 +1,26 @@
 /// Calendar covering the sales history, used to slice Daily Sales by month and year.
 table Date
-	lineageTag: ba33f6b2-2177-4925-a0db-5958e405b527
+	lineageTag: 19df2e4a-74c0-4c0b-9b5e-54b1f96f0403
 	dataCategory: Time
 
 	column Date
 		dataType: dateTime
 		isKey
 		formatString: yyyy-mm-dd
-		lineageTag: da129c53-0392-4f17-a191-b7fe625ef275
+		lineageTag: 16c6f61a-9e13-41ed-95a0-32e1df8169e7
 		summarizeBy: none
 		sourceColumn: Date
 
 	column Year
 		dataType: int64
 		formatString: 0
-		lineageTag: d5bb8284-c988-4781-bcf7-36b26d3a17a5
+		lineageTag: d470be22-919f-4aa9-b249-55fbce5857c8
 		summarizeBy: none
 		sourceColumn: Year
 
 	column 'Year Label'
 		dataType: string
-		lineageTag: 233d6166-3aa9-4a4a-8c0f-e3000b9e1fb1
+		lineageTag: 21311a14-fdca-4e18-ab75-30a01da8f520
 		summarizeBy: none
 		sourceColumn: Year Label
 
@@ -28,13 +28,13 @@ table Date
 		dataType: int64
 		isHidden
 		formatString: 0
-		lineageTag: 75c8cd7c-a99d-4aa0-85dd-d6a209cc2988
+		lineageTag: 9c04d360-59b2-4f4e-8c98-a1a223f89a90
 		summarizeBy: none
 		sourceColumn: Month Number
 
 	column 'Month Name'
 		dataType: string
-		lineageTag: 9f1b35e3-8e1a-469d-9668-25e86eccff58
+		lineageTag: a0b2aece-3d64-4c21-9148-1c1317785d04
 		summarizeBy: none
 		sourceColumn: Month Name
 		sortByColumn: 'Month Number'
@@ -42,7 +42,7 @@ table Date
 	column 'Month Start'
 		dataType: dateTime
 		formatString: mmm yyyy
-		lineageTag: b63c41ff-d6f7-42aa-bd40-37573dae2044
+		lineageTag: 69b8d4ad-9623-4b87-864b-11230bd407ee
 		summarizeBy: none
 		sourceColumn: Month Start
 

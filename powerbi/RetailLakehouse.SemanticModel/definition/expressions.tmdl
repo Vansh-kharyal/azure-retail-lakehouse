@@ -1,6 +1,18 @@
-/// Folder that holds the CSV exports (powerbi/data in the repo). Change it under Transform data > Edit parameters.
-expression DataFolder = "C:\Users\khary\Downloads\Job2026\github\azure-retail-lakehouse\powerbi\data" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
-	lineageTag: e44f29d1-9b18-4db6-aefb-49159f009c80
+/// Azure Databricks workspace host name.
+expression DatabricksHost = "adb-7405610733977217.17.azuredatabricks.net" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 97bc5396-4db8-4ff0-ad16-e41a631ed2f9
+
+	annotation PBI_ResultType = Text
+
+/// HTTP path of the SQL warehouse that serves the Gold tables.
+expression DatabricksHttpPath = "/sql/1.0/warehouses/ed177bcd711b0377" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 8f43274e-da1c-45b1-9b42-5bc8f3951851
+
+	annotation PBI_ResultType = Text
+
+/// Unity Catalog catalog the pipeline writes to.
+expression CatalogName = "retail" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+	lineageTag: 19e0222b-1eb2-4359-a78b-fe13b168c395
 
 	annotation PBI_ResultType = Text
 

@@ -1,81 +1,81 @@
 /// gold.mart_product_performance: one row per product, ranked by gross sales.
 table Products
-	lineageTag: 14168636-11b3-45c9-aa1b-de1ac9750477
+	lineageTag: c85a97b4-546f-4602-891e-cfc33cdf89c4
 
 	/// Number of products sold.
 	measure 'Product Count' = COUNTROWS ( Products )
 		formatString: #,0
-		lineageTag: a27cab89-1b6f-4dc8-b75a-914a5512f582
+		lineageTag: 8f02def5-1701-48d7-aef8-55595b9b9794
 
 	/// Share of gross sales from the top 20% of products.
 	measure 'Top 20% Share' =
 			VAR CutoffRank = ROUNDUP ( COUNTROWS ( ALL ( Products ) ) * 0.2, 0 )
 			RETURN DIVIDE ( CALCULATE ( SUM ( Products[Gross Sales CAD] ), Products[Revenue Rank] <= CutoffRank, ALL ( Products ) ), CALCULATE ( SUM ( Products[Gross Sales CAD] ), ALL ( Products ) ) )
 		formatString: 0.0%
-		lineageTag: 1b1d3f50-0518-4f14-bd8a-2d80d9782109
+		lineageTag: 0d22ddaa-a472-4939-9ed4-aa3209b88289
 
 	/// Gross sales for the 10 best-selling products, blank for the rest.
 	measure 'Gross Sales Top 10 Products' = IF ( MAX ( Products[Revenue Rank] ) <= 10, SUM ( Products[Gross Sales CAD] ) )
 		formatString: \C\A\D \$#,0.0
 		displayFolder: Helpers
-		lineageTag: 8388d5ef-2f16-4d7d-8293-6df9346bc4c9
+		lineageTag: 71802558-8c7c-4f2e-bc2e-4c094bfe74e0
 
 	/// Chart title with the top-20% share.
 	measure 'Title Products' = "The top 20% of products make " & FORMAT ( [Top 20% Share], "0%" ) & " of gross sales"
 		displayFolder: Titles
-		lineageTag: d6be154a-90d3-4cd4-a395-6ba9b0ffc7f5
+		lineageTag: e2d747d3-62a2-4505-840b-3c646d11e4a1
 
 	column 'Stock Code'
 		dataType: string
-		lineageTag: 700b85c1-874a-4fff-84a8-9251935c349e
+		lineageTag: e31b5263-ed87-4628-bb10-42918e2ffc71
 		summarizeBy: none
 		sourceColumn: Stock Code
 
 	column Description
 		dataType: string
-		lineageTag: a3cda5c3-913d-4d45-8909-94f7835262eb
+		lineageTag: b9f8899a-8e28-415f-92d1-59fa5a7c0702
 		summarizeBy: none
 		sourceColumn: Description
 
 	column 'Units Sold'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 61c7a7ac-389b-428c-8000-c341519bddd5
+		lineageTag: ed324e6e-ea0f-473e-afb0-408d8dcfd0ac
 		summarizeBy: none
 		sourceColumn: Units Sold
 
 	column 'Units Cancelled'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 67afbe65-5db1-4776-bd20-1db752084290
+		lineageTag: c936af45-d8b6-43ce-a5c6-0fb8281a4661
 		summarizeBy: none
 		sourceColumn: Units Cancelled
 
 	column 'Gross Sales CAD'
 		dataType: decimal
 		formatString: \C\A\D \$#,0
-		lineageTag: 5b916292-9174-4617-8297-9d4cd745457f
+		lineageTag: 325faba5-f4ce-43b8-abbb-bcee97a62904
 		summarizeBy: none
 		sourceColumn: Gross Sales CAD
 
 	column 'Product Customers'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 168c3e70-4149-4f68-8898-658cc5bf3f27
+		lineageTag: 7b3a42e7-ae6a-4eeb-8cc1-02d0a4b93f53
 		summarizeBy: none
 		sourceColumn: Product Customers
 
 	column 'Cancel Rate'
 		dataType: double
 		formatString: 0.0%
-		lineageTag: 222dfaa7-f559-4eda-b5d5-1c756b41a131
+		lineageTag: 20367db1-18b3-4b42-ba47-58329a0bb50a
 		summarizeBy: none
 		sourceColumn: Cancel Rate
 
 	column 'Revenue Rank'
 		dataType: int64
 		formatString: 0
-		lineageTag: 5f3a2c00-cabb-4431-8020-7e44b8760d19
+		lineageTag: d532574b-d046-4fa7-ae4b-928b72ed06b1
 		summarizeBy: none
 		sourceColumn: Revenue Rank
 
@@ -83,11 +83,12 @@ table Products
 		mode: import
 		source =
 				let
-				    Source = Csv.Document(File.Contents(DataFolder & "\product_performance.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
-				    Kept = Table.SelectColumns(Promoted, {"stock_code", "description", "units_sold", "units_cancelled", "gross_sales_cad", "customers", "cancel_rate", "revenue_rank"}),
-				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
-				    Renamed = Table.RenameColumns(Blanks, {{"stock_code", "Stock Code"}, {"description", "Description"}, {"units_sold", "Units Sold"}, {"units_cancelled", "Units Cancelled"}, {"gross_sales_cad", "Gross Sales CAD"}, {"customers", "Product Customers"}, {"cancel_rate", "Cancel Rate"}, {"revenue_rank", "Revenue Rank"}}),
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Data = Lakehouse{[Name = "gold", Kind = "Schema"]}[Data]{[Name = "mart_product_performance"]}[Data],
+				    Kept = Table.SelectColumns(Data, {"stock_code", "description", "units_sold", "units_cancelled", "gross_sales_cad", "customers", "cancel_rate", "revenue_rank"}),
+				    Utc = Table.TransformColumns(Kept, {}),
+				    Renamed = Table.RenameColumns(Utc, {{"stock_code", "Stock Code"}, {"description", "Description"}, {"units_sold", "Units Sold"}, {"units_cancelled", "Units Cancelled"}, {"gross_sales_cad", "Gross Sales CAD"}, {"customers", "Product Customers"}, {"cancel_rate", "Cancel Rate"}, {"revenue_rank", "Revenue Rank"}}),
 				    Typed = Table.TransformColumnTypes(Renamed, {{"Stock Code", type text}, {"Description", type text}, {"Units Sold", Int64.Type}, {"Units Cancelled", Int64.Type}, {"Gross Sales CAD", Currency.Type}, {"Product Customers", Int64.Type}, {"Cancel Rate", type number}, {"Revenue Rank", Int64.Type}}, "en-US")
 				in
 				    Typed

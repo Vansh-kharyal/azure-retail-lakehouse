@@ -1,21 +1,21 @@
 /// gold.mart_customer_rfm with country and first-purchase month. Guests are not included.
 table Customers
-	lineageTag: 8b34c08b-d53b-4878-8544-1d8fda169fda
+	lineageTag: 8bf7da72-98bd-45e7-bf40-491bac470952
 
 	/// Number of registered customers.
 	measure 'Customer Count' = COUNTROWS ( Customers )
 		formatString: #,0
-		lineageTag: fbd5e6f5-1871-4b15-a5d2-6d526805ad53
+		lineageTag: 4f77d26f-ee7b-493f-8fdf-6a77983c0b89
 
 	/// Net spend of these customers.
 	measure 'Customer Revenue' = SUM ( Customers[Monetary CAD] )
 		formatString: \C\A\D \$#,0.0
-		lineageTag: d50b8b07-01a1-4571-a22f-2c51502365c2
+		lineageTag: 277c0dab-a065-497a-9752-e8773e1dbfab
 
 	/// Share of all registered-customer revenue.
 	measure 'Share of Customer Revenue' = DIVIDE ( [Customer Revenue], CALCULATE ( [Customer Revenue], ALL ( Customers ) ) )
 		formatString: 0.0%
-		lineageTag: 6b2227d3-ecae-4b1a-bf9f-fff3a3410c2c
+		lineageTag: 8e6ba3b5-f5c5-42e9-acc3-7f5f9f87a24e
 
 	/// Chart title comparing Champions' share of customers and revenue.
 	measure 'Title Champions' =
@@ -24,96 +24,101 @@ table Customers
 			VAR RevShare = CALCULATE ( [Share of Customer Revenue], Customers[Segment] = "Champions" )
 			RETURN "Champions are " & FORMAT ( DIVIDE ( Champs, AllCustomers ), "0%" ) & " of customers but " & FORMAT ( RevShare, "0%" ) & " of revenue"
 		displayFolder: Titles
-		lineageTag: 42d02696-2df5-413c-af02-6e04228dfbeb
+		lineageTag: 928c3b44-07c6-4dbf-a8d3-b74369f6777f
 
 	/// Chart title counting customers who stopped buying.
 	measure 'Title At Risk' = FORMAT ( CALCULATE ( [Customer Count], Customers[Segment] = "Lost" ), "#,0" ) & " customers are Lost and " & FORMAT ( CALCULATE ( [Customer Count], Customers[Segment] = "At risk" ), "#,0" ) & " are At risk"
 		displayFolder: Titles
-		lineageTag: 7322f295-d8e9-458b-a9e9-5af5d8f7a634
+		lineageTag: b7d7a804-7037-4b03-be3d-6dc00d85d446
 
 	column 'Customer ID'
 		dataType: string
-		lineageTag: 0b6ebe1b-b473-4b2d-9f3c-dd755f9b814c
+		lineageTag: 02a54893-46dc-49b3-983d-8bc9c1506630
 		summarizeBy: none
 		sourceColumn: Customer ID
 
 	column 'Last Purchase'
 		dataType: dateTime
 		formatString: yyyy-mm-dd
-		lineageTag: 1b73b217-af62-46bb-b1d6-65c2279ff013
+		lineageTag: eab4bfb7-622d-40d6-9740-0e8bd63d8857
 		summarizeBy: none
 		sourceColumn: Last Purchase
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	column Frequency
 		dataType: int64
 		formatString: #,0
-		lineageTag: 5d03a250-df26-42ed-a653-d25469c023b7
+		lineageTag: 73d93165-b945-4db9-9065-8202fd59e6c2
 		summarizeBy: none
 		sourceColumn: Frequency
 
 	column 'Monetary CAD'
 		dataType: decimal
 		formatString: \C\A\D \$#,0
-		lineageTag: 8b7ec6b5-c987-4b5d-b0b0-39738df6b2e0
+		lineageTag: 3ba212e1-d3cf-4807-8a51-9b2dead3d883
 		summarizeBy: none
 		sourceColumn: Monetary CAD
 
 	column 'Recency Days'
 		dataType: int64
 		formatString: #,0
-		lineageTag: 82239bc7-9b53-4bd6-b84e-2df7e782a23b
+		lineageTag: bedb81e1-d367-46c9-9939-c9f38768eec3
 		summarizeBy: none
 		sourceColumn: Recency Days
 
 	column 'R Score'
 		dataType: int64
 		formatString: 0
-		lineageTag: 975cd31a-3502-41dc-abd4-9c931b5d0f7a
+		lineageTag: 286e045b-f7d8-4fbb-a272-968b833cba45
 		summarizeBy: none
 		sourceColumn: R Score
 
 	column 'F Score'
 		dataType: int64
 		formatString: 0
-		lineageTag: 1b742607-8b29-47e3-9cba-d1ff5bca2468
+		lineageTag: 60df9060-4445-40f7-8ffa-5cb3e97fb608
 		summarizeBy: none
 		sourceColumn: F Score
 
 	column 'M Score'
 		dataType: int64
 		formatString: 0
-		lineageTag: 67bcbdc8-504f-4735-9613-390e4677ff99
+		lineageTag: 6539521f-bb0a-492a-9cc4-6d9f3486f9fd
 		summarizeBy: none
 		sourceColumn: M Score
 
 	column Segment
 		dataType: string
-		lineageTag: fb5d110f-be5f-4ba7-a4e0-9bb3e7aad5ef
+		lineageTag: 2489a741-3c43-482b-b477-5abb4d0b5ca0
 		summarizeBy: none
 		sourceColumn: Segment
 
 	column Country
 		dataType: string
-		lineageTag: 704b00c1-0195-4b93-86bf-76965757f45d
+		lineageTag: 043d63ef-3313-41fc-8fd8-d3f972676d8e
 		summarizeBy: none
 		sourceColumn: Country
 
 	column 'Cohort Month'
 		dataType: dateTime
 		formatString: mmm yyyy
-		lineageTag: 72938093-05a7-4ed3-aec1-91f5fbedc2c3
+		lineageTag: ddab4b2b-5707-47d4-815d-a16c6088af6d
 		summarizeBy: none
 		sourceColumn: Cohort Month
+
+		annotation UnderlyingDateTimeDataType = Date
 
 	partition Customers = m
 		mode: import
 		source =
 				let
-				    Source = Csv.Document(File.Contents(DataFolder & "\customer_rfm.csv"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),
-				    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
-				    Kept = Table.SelectColumns(Promoted, {"customer_id", "last_purchase", "frequency", "monetary_cad", "recency_days", "r_score", "f_score", "m_score", "segment", "country", "cohort_month"}),
-				    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),
-				    Renamed = Table.RenameColumns(Blanks, {{"customer_id", "Customer ID"}, {"last_purchase", "Last Purchase"}, {"frequency", "Frequency"}, {"monetary_cad", "Monetary CAD"}, {"recency_days", "Recency Days"}, {"r_score", "R Score"}, {"f_score", "F Score"}, {"m_score", "M Score"}, {"segment", "Segment"}, {"country", "Country"}, {"cohort_month", "Cohort Month"}}),
+				    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),
+				    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],
+				    Data = Lakehouse{[Name = "gold", Kind = "Schema"]}[Data]{[Name = "bi_customer_rfm"]}[Data],
+				    Kept = Table.SelectColumns(Data, {"customer_id", "last_purchase", "frequency", "monetary_cad", "recency_days", "r_score", "f_score", "m_score", "segment", "country", "cohort_month"}),
+				    Utc = Table.TransformColumns(Kept, {{"last_purchase", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}, {"cohort_month", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}}),
+				    Renamed = Table.RenameColumns(Utc, {{"customer_id", "Customer ID"}, {"last_purchase", "Last Purchase"}, {"frequency", "Frequency"}, {"monetary_cad", "Monetary CAD"}, {"recency_days", "Recency Days"}, {"r_score", "R Score"}, {"f_score", "F Score"}, {"m_score", "M Score"}, {"segment", "Segment"}, {"country", "Country"}, {"cohort_month", "Cohort Month"}}),
 				    Typed = Table.TransformColumnTypes(Renamed, {{"Customer ID", type text}, {"Last Purchase", type date}, {"Frequency", Int64.Type}, {"Monetary CAD", Currency.Type}, {"Recency Days", Int64.Type}, {"R Score", Int64.Type}, {"F Score", Int64.Type}, {"M Score", Int64.Type}, {"Segment", type text}, {"Country", type text}, {"Cohort Month", type date}}, "en-US")
 				in
 				    Typed
