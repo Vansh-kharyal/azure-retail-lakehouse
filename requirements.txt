@@ -4,5 +4,5 @@ delta-spark==3.2.1
 pandas>=2.2
 openpyxl>=3.1
 requests>=2.31
-pytest>=8
+pytest>=9.2.0
 ruff>=0.6
