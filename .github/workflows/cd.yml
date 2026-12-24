@@ -29,7 +29,7 @@ jobs:
       BUNDLE_VAR_trigger_status: UNPAUSED
       BUNDLE_VAR_publish_confluence: ${{ vars.PUBLISH_CONFLUENCE || 'false' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: databricks/setup-cli@main
