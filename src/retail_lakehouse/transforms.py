@@ -122,26 +122,30 @@ def build_silver(bronze: DataFrame, existing: DataFrame | None = None) -> Silver
     def dup_type(this_file, kept_file):
         return F.when(this_file == kept_file, "repeated_in_same_file").otherwise("overlap_between_extracts")
 
-    # Repeats inside this batch: keep the first one loaded.
+    # The first copy of a line ever loaded is kept. A later copy is labelled by
+    # where that kept copy came from: the same file, or another extract. Copies
+    # of lines from earlier runs are compared with the earlier file, so the label
+    # is the same whether the extracts arrive together or in separate runs.
     w = Window.partitionBy("line_key").orderBy("_source_file", "_ingested_at")
     ranked = typed.withColumn("_rn", F.row_number().over(w)).withColumn("_kept_from", F.first("_source_file").over(w))
-    duplicates = (
-        ranked.filter("_rn > 1")
-        .withColumn("duplicate_type", dup_type(F.col("_source_file"), F.col("_kept_from")))
-        .drop("_rn", "_kept_from")
-    )
-    unique = ranked.filter("_rn = 1").drop("_rn", "_kept_from")
-
-    # Repeats of lines loaded in earlier runs.
     if existing is not None:
-        prior = existing.select("line_key", F.col("_source_file").alias("_kept_from")).dropDuplicates(["line_key"])
-        seen = (
-            unique.join(prior, "line_key")
-            .withColumn("duplicate_type", dup_type(F.col("_source_file"), F.col("_kept_from")))
-            .drop("_kept_from")
+        prior = existing.select("line_key", F.col("_source_file").alias("_prior_file")).dropDuplicates(["line_key"])
+        ranked = (
+            ranked.join(prior, "line_key", "left")
+            .withColumn("_seen", F.col("_prior_file").isNotNull())
+            .withColumn("_kept_from", F.coalesce("_prior_file", "_kept_from"))
+            .drop("_prior_file")
         )
-        duplicates = duplicates.unionByName(seen)
-        unique = unique.join(prior.select("line_key"), "line_key", "left_anti")
+    else:
+        ranked = ranked.withColumn("_seen", F.lit(False))
+
+    is_dup = (F.col("_rn") > 1) | F.col("_seen")
+    duplicates = (
+        ranked.filter(is_dup)
+        .withColumn("duplicate_type", dup_type(F.col("_source_file"), F.col("_kept_from")))
+        .drop("_rn", "_kept_from", "_seen")
+    )
+    unique = ranked.filter(~is_dup).drop("_rn", "_kept_from", "_seen")
 
     checked = quarantine_reason(unique)
     quarantine = checked.filter(F.col("quarantine_reason").isNotNull())

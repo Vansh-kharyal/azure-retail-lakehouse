@@ -9,16 +9,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 @pytest.fixture(scope="session")
 def spark():
+    import tempfile
+
+    from delta import configure_spark_with_delta_pip
     from pyspark.sql import SparkSession
 
-    s = (
+    warehouse = tempfile.mkdtemp(prefix="lakehouse-tests-")
+    builder = (
         SparkSession.builder.master("local[2]")
         .appName("retail-lakehouse-tests")
+        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+        .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+        .config("spark.sql.warehouse.dir", warehouse)
         .config("spark.sql.shuffle.partitions", "2")
         .config("spark.sql.session.timeZone", "UTC")
         .config("spark.ui.enabled", "false")
-        .getOrCreate()
     )
+    s = configure_spark_with_delta_pip(builder).getOrCreate()
     yield s
     s.stop()
 
@@ -41,6 +48,10 @@ def bronze(spark):
         # same row in both extracts -> overlap duplicate
         ("1003", "22423", "CAKESTAND", "1", "12/05/2010 09:00", "12.75", "13047", "France", A, T0),
         ("1003", "22423", "CAKESTAND", "1", "12/05/2010 09:00", "12.75", "13047", "France", B, T0),
+        # in the first extract, then twice in the second -> both later copies are overlap
+        ("1011", "71053", "LANTERN", "2", "12/06/2010 10:00", "3.39", "17850", "United Kingdom", A, T0),
+        ("1011", "71053", "LANTERN", "2", "12/06/2010 10:00", "3.39", "17850", "United Kingdom", B, T0),
+        ("1011", "71053", "LANTERN", "2", "12/06/2010 10:00", "3.39", "17850", "United Kingdom", B, T0),
         # repeated inside one file -> same-file duplicate
         ("1004", "71053", "LANTERN", "1", "02/01/2011 11:00", "3.39", "", "Germany", B, T0),
         ("1004", "71053", "LANTERN", "1", "02/01/2011 11:00", "3.39", "", "Germany", B, T0),

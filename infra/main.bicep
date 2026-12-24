@@ -3,6 +3,7 @@
 //   Azure Databricks workspace + Access Connector (managed identity for Unity Catalog)
 //   Azure Data Factory with the copy pipeline legacy -> landing
 //   A monthly budget alert so a student subscription cannot overspend
+//   Monitoring: email alert when a Data Factory pipeline run fails
 //
 // Deploy:  az deployment group create -g <rg> -f infra/main.bicep -p prefix=<short-name> alertEmail=<you@example.com>
 
@@ -164,6 +165,71 @@ resource pipeline 'Microsoft.DataFactory/factories/pipelines@2018-06-01' = {
         }
       }
     ]
+  }
+}
+
+// Daily tumbling-window trigger: each run copies only files changed during its
+// window (modifiedAfter = window start), so a missed day is caught up in order.
+// Created stopped; start it with:
+//   az datafactory trigger start -g <rg> --factory-name <adf> -n tr_daily_legacy_sales
+resource dailyTrigger 'Microsoft.DataFactory/factories/triggers@2018-06-01' = {
+  parent: adf
+  name: 'tr_daily_legacy_sales'
+  properties: {
+    type: 'TumblingWindowTrigger'
+    typeProperties: {
+      frequency: 'Hour'
+      interval: 24
+      startTime: '${budgetStart}T06:00:00Z'
+      maxConcurrency: 1
+      retryPolicy: { count: 2, intervalInSeconds: 300 }
+    }
+    pipeline: {
+      pipelineReference: { referenceName: pipeline.name, type: 'PipelineReference' }
+      parameters: { modifiedAfter: '@trigger().outputs.windowStartTime' }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- Monitoring
+
+resource alerts 'Microsoft.Insights/actionGroups@2023-01-01' = {
+  name: '${prefix}-alerts'
+  location: 'global'
+  tags: tags
+  properties: {
+    groupShortName: take('${prefix}alert', 12)
+    enabled: true
+    emailReceivers: [ { name: 'owner', emailAddress: alertEmail, useCommonAlertSchema: true } ]
+  }
+}
+
+resource adfFailed 'Microsoft.Insights/metricAlerts@2018-03-01' = {
+  name: '${prefix}-adf-pipeline-failed'
+  location: 'global'
+  tags: tags
+  properties: {
+    description: 'A Data Factory pipeline run failed.'
+    severity: 2
+    enabled: true
+    scopes: [ adf.id ]
+    evaluationFrequency: 'PT5M'
+    windowSize: 'PT5M'
+    criteria: {
+      'odata.type': 'Microsoft.Azure.Monitor.SingleResourceMultipleMetricCriteria'
+      allOf: [
+        {
+          name: 'failed_runs'
+          criterionType: 'StaticThresholdCriterion'
+          metricName: 'PipelineFailedRuns'
+          metricNamespace: 'Microsoft.DataFactory/factories'
+          operator: 'GreaterThan'
+          threshold: 0
+          timeAggregation: 'Total'
+        }
+      ]
+    }
+    actions: [ { actionGroupId: alerts.id } ]
   }
 }
 

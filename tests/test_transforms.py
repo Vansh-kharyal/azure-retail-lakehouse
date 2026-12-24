@@ -17,7 +17,7 @@ def test_every_bronze_row_lands_in_exactly_one_place(bronze):
 def test_duplicates_are_split_by_type(bronze):
     dup = T.build_silver(bronze).duplicates
     assert as_dict(dup.groupBy("duplicate_type").count(), "duplicate_type", "count") == {
-        "overlap_between_extracts": 1,
+        "overlap_between_extracts": 3,
         "repeated_in_same_file": 1,
     }
 
@@ -54,7 +54,7 @@ def test_monthly_revenue(bronze):
     assert jan.other_charges == Decimal("18.000")        # postage kept out of product revenue
     assert jan.orders == 1
     dec = m["2010-12-01"]
-    assert dec.gross_sales == Decimal("34.830")          # 15.30 + 6.78 + 12.75, the overlap counted once
+    assert dec.gross_sales == Decimal("41.610")          # 15.30 + 6.78 + 12.75 + 6.78, overlaps counted once
 
 
 def test_dimensions(bronze):
@@ -91,7 +91,7 @@ def test_incremental_load_matches_full_load(bronze):
     assert run1.quarantine.count() + run2.quarantine.count() == full.quarantine.count()
     dups = run1.duplicates.unionByName(run2.duplicates)
     assert as_dict(dups.groupBy("duplicate_type").count(), "duplicate_type", "count") == {
-        "overlap_between_extracts": 1,
+        "overlap_between_extracts": 3,
         "repeated_in_same_file": 1,
     }
     keys = run1.lines.unionByName(run2.lines).select("line_key")

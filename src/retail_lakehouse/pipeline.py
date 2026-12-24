@@ -79,11 +79,14 @@ SILVER_TABLES = ("sales_lines", "quarantine", "duplicates")
 def build_silver_tables(spark: SparkSession, s: Settings, full_refresh: bool = False) -> dict:
     """Load new Bronze rows into Silver. Returns row counts for this run.
 
-    The watermark is the latest _ingested_at already in Silver, read from the
-    Silver tables themselves, so there is no separate state to get out of step.
+    "New" means rows from source files Silver has not processed yet. Every
+    Bronze row lands in exactly one Silver table with its _source_file, so the
+    set of files already in Silver is an exact, clock-free watermark. (An
+    earlier version compared _ingested_at timestamps; on serverless compute the
+    timestamp shifted by the session time zone on its way through Python and
+    old rows were reprocessed. The quality gate caught it. See decisions.md.)
     """
     from delta.tables import DeltaTable
-    from pyspark.sql import functions as F
 
     bronze = spark.table(s.table("bronze", "sales_raw"))
     names = {t: s.table("silver", t) for t in SILVER_TABLES}
@@ -96,14 +99,18 @@ def build_silver_tables(spark: SparkSession, s: Settings, full_refresh: bool = F
         write_table(res.duplicates, s, "silver.duplicates")
         return {"mode": "full", "bronze_rows": bronze.count()}
 
-    silver = {t: spark.table(n) for t, n in names.items()}
-    watermark = (
-        silver["sales_lines"].select("_ingested_at")
-        .unionByName(silver["quarantine"].select("_ingested_at"))
-        .unionByName(silver["duplicates"].select("_ingested_at"))
-        .agg(F.max("_ingested_at")).first()[0]
+    # Pin each Silver table to its version at the start of this run. Spark is
+    # lazy: without the pin, the appends below would re-read Silver after the
+    # MERGE and see this batch's own rows as "already loaded".
+    versions = {t: DeltaTable.forName(spark, n).history(1).select("version").first()[0] for t, n in names.items()}
+    silver = {t: spark.read.option("versionAsOf", versions[t]).table(n) for t, n in names.items()}
+    processed = (
+        silver["sales_lines"].select("_source_file")
+        .unionByName(silver["quarantine"].select("_source_file"))
+        .unionByName(silver["duplicates"].select("_source_file"))
+        .distinct()
     )
-    batch = bronze.filter(F.col("_ingested_at") > F.lit(watermark)) if watermark else bronze
+    batch = bronze.join(processed, "_source_file", "left_anti")
     n_new = batch.count()
     if n_new == 0:
         return {"mode": "incremental", "bronze_rows": 0}
@@ -120,7 +127,7 @@ def build_silver_tables(spark: SparkSession, s: Settings, full_refresh: bool = F
     )
     write_table(res.quarantine, s, "silver.quarantine", mode="append")
     write_table(res.duplicates, s, "silver.duplicates", mode="append")
-    return {"mode": "incremental", "bronze_rows": n_new}
+    return {"mode": "incremental", "bronze_rows": n_new, "silver_versions": versions}
 
 
 def build_gold_tables(spark: SparkSession, s: Settings) -> None:

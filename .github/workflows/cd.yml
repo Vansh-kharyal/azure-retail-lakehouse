@@ -1,0 +1,41 @@
+name: CD
+
+# Deploys to production only after CI has passed on main.
+# Authenticates as a Databricks service principal (OAuth machine-to-machine);
+# no personal tokens. The job in production also runs as that service principal.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Skips cleanly until the production environment and its service principal are configured.
+    if: vars.DATABRICKS_HOST != '' && (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      BUNDLE_VAR_storage_account: ${{ vars.STORAGE_ACCOUNT }}
+      BUNDLE_VAR_service_principal_id: ${{ secrets.DATABRICKS_CLIENT_ID }}
+      BUNDLE_VAR_trigger_status: UNPAUSED
+      BUNDLE_VAR_publish_confluence: ${{ vars.PUBLISH_CONFLUENCE || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: databricks/setup-cli@main
+      - name: Validate bundle
+        run: databricks bundle validate -t prod
+      - name: Deploy
+        run: databricks bundle deploy -t prod
+      - name: Smoke test (runs the pipeline; fails if any blocking data quality check fails)
+        run: databricks bundle run retail_pipeline -t prod

@@ -6,9 +6,9 @@ Short records of the choices that matter, what else was considered, and why.
 
 Bronze keeps the legacy data exactly as it arrived, all as text. If a cleaning rule turns out to be wrong, Silver and Gold can be rebuilt from Bronze without going back to the old system. Silver is where rules apply. Gold is shaped for people and BI tools.
 
-## 2. Bronze loads incrementally; Silver and Gold rebuild in full
+## 2. Bronze and Silver load incrementally; Gold rebuilds
 
-Auto Loader remembers which files it has read, so a file is never loaded twice. Silver and Gold are rebuilt from Bronze on every run. At about one million rows a full rebuild takes minutes on one small machine, and it means every run gives the same answer for the same input. Switching Silver to `MERGE` (only changed rows) is the next step if the data grows past tens of millions of rows.
+Auto Loader remembers which files it has read, so a legacy file is never loaded into Bronze twice. Silver processes only rows from source files it has not seen yet and `MERGE`s them in on `line_key` (a hash of every business column), so a line that arrived in an earlier delivery is recognised as a duplicate even when the copy arrives weeks later. Gold is rebuilt from Silver on every run: it takes seconds and keeps every mart exactly in step with Silver. Setting the job parameter `full_refresh=true` rebuilds Silver from all of Bronze, which is how the pipeline is replayed after a logic fix.
 
 ## 3. Batch with a file trigger, not Lambda or Kappa streaming
 
@@ -46,8 +46,17 @@ Many Databricks tutorials mount the lake with `dbutils.fs.mount` and an app regi
 
 A common pattern is a Data Factory "master" pipeline that copies files and then calls each Databricks notebook in turn on a schedule. This project lets Data Factory do only the copy, and the Databricks job starts itself when files land (file-arrival trigger). Each tool does one job, the transformation logic and its schedule live in the same repo, and nothing runs when no new data arrives. The trade-off is that the run history is split across two tools; with a larger team I would add a Databricks Job activity at the end of the ADF pipeline so one place shows the whole chain.
 
+## 12. Incident: incremental load double-counted a delivery (fixed)
+
+**What happened.** In the first end-to-end test on Azure, the second delivery started the job through the file trigger, and the quality gate failed it: `migration:bronze_accounted_for` found 1,581,811 rows in Silver against 1,067,371 in Bronze. Nothing was published.
+
+**Cause.** Silver picked new rows by comparing `_ingested_at` with the latest timestamp already in Silver. That timestamp was collected into Python and passed back to Spark. On serverless compute (Spark Connect) the value shifted by the session time zone on the way, the cut-off landed before the first delivery, and its 514,440 unique rows were processed again as duplicates. A second, latent issue: Spark evaluates lazily, so the quarantine and duplicate appends would have re-read Silver after the `MERGE` had already added the batch.
+
+**Fix.** The watermark is now the set of source files already in Silver (no clocks or time zones involved), and each run pins the Silver tables to their starting Delta version before writing. Silver was rebuilt with `full_refresh` and the two-delivery test was repeated on Azure. A new integration test (`tests/test_pipeline_incremental.py`) runs the same two deliveries plus a rerun on real Delta tables in CI.
+
+**Lesson.** The reconciliation check that every Bronze row ends up in exactly one Silver table is what caught this. Row-level accounting checks are worth having even when the logic looks obviously right.
+
 ## Next steps
 
-- Incremental `MERGE` into Silver once volume justifies it.
 - A monthly revenue forecast mart (the author has built SARIMA forecasts before; see the portfolio).
 - Power BI semantic model on the Gold star schema, published to a workspace.
