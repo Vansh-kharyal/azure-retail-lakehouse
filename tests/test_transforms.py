@@ -115,3 +115,13 @@ def test_amounts_are_translated_to_cad_at_the_month_rate(bronze):
     assert jan.net_product_revenue_cad == Decimal("24.03")
     assert dec.gross_sales_cad == Decimal("65.44")       # each line rounded to the cent at 1.57293333
     assert fact.filter("line_amount_cad IS NULL").count() == 0
+
+
+def test_reversed_fees_are_not_product_cancellations(spark):
+    df = spark.createDataFrame(
+        [("C2001", "AMAZONFEE"), ("C2002", "M"), ("C2003", "85123A"), ("A2004", "B"), ("2005", "POST")],
+        "invoice string, stock_code string",
+    )
+    types = {r.invoice: r.line_type for r in T.add_line_type(df).collect()}
+    assert types == {"C2001": "non_product", "C2002": "non_product", "C2003": "cancellation",
+                     "A2004": "adjustment", "2005": "non_product"}

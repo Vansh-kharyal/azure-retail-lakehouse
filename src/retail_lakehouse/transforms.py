@@ -97,11 +97,13 @@ def standardize(bronze: DataFrame) -> DataFrame:
 
 
 def add_line_type(df: DataFrame) -> DataFrame:
+    """Non-product codes are checked before the C prefix: a reversed Amazon fee
+    or bank charge is a fee correction, not a cancelled product sale."""
     return df.withColumn(
         "line_type",
-        F.when(F.col("invoice").startswith("C"), "cancellation")
-        .when(F.col("invoice").startswith("A"), "adjustment")
+        F.when(F.col("invoice").startswith("A"), "adjustment")
         .when(F.col("stock_code").rlike(NON_PRODUCT_CODES), "non_product")
+        .when(F.col("invoice").startswith("C"), "cancellation")
         .otherwise("sale"),
     )
 
