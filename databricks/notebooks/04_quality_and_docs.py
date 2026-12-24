@@ -19,13 +19,22 @@ from retail_lakehouse.confluence import ConfluenceClient
 
 PAGE_TITLE = "Retail Lakehouse: Data Dictionary and Quality Report"
 
-results = P.check_quality(spark, settings, run_id)
+source_rows = P.count_source_rows(spark, settings)
+print(f"rows in legacy files: {source_rows:,}")
+results = P.check_quality(spark, settings, run_id, source_rows)
 display(spark.table(settings.table("ops", "dq_results")).filter(f"run_id = '{run_id}'"))
 
 # COMMAND ----------
 
 summary = P.summarize(spark, settings, run_id, results, environment="Azure Databricks")
 P.gate(results)  # raises DataQualityError if any blocking check failed
+
+# COMMAND ----------
+
+dbutils.widgets.text("publish_confluence", "true")
+if dbutils.widgets.get("publish_confluence").lower() != "true":
+    print(f"Confluence publish switched off for this run. {summary.passed}/{len(results)} checks passed.")
+    dbutils.notebook.exit("not published")
 
 secret = lambda k: dbutils.secrets.get("confluence", k)  # noqa: E731
 client = ConfluenceClient(secret("url"), secret("email"), secret("token"))

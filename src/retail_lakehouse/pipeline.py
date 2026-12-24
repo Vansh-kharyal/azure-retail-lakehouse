@@ -1,9 +1,11 @@
 """Pipeline steps. The Databricks notebooks and the local runner both call
 these, so there is one copy of the logic.
 
-Bronze is loaded incrementally (each legacy file is read once). Silver and
-Gold are rebuilt in full on every run: at about one million rows that takes
-a few minutes and keeps every run repeatable. See docs/decisions.md.
+Bronze and Silver load incrementally: Auto Loader reads each legacy file once,
+and Silver processes only Bronze rows newer than what it already holds, then
+MERGEs them in. Gold is rebuilt from Silver on every run, which takes seconds
+and keeps the star schema and marts exactly in step with Silver.
+See docs/decisions.md, section 2.
 """
 from __future__ import annotations
 
@@ -71,11 +73,54 @@ def load_bronze_batch(spark: SparkSession, s: Settings) -> None:
 
 # ---------------------------------------------------------------- Silver and Gold
 
-def build_silver_tables(spark: SparkSession, s: Settings) -> None:
-    res = T.build_silver(spark.table(s.table("bronze", "sales_raw")))
-    write_table(res.lines, s, "silver.sales_lines")
-    write_table(res.quarantine, s, "silver.quarantine")
-    write_table(res.duplicates, s, "silver.duplicates")
+SILVER_TABLES = ("sales_lines", "quarantine", "duplicates")
+
+
+def build_silver_tables(spark: SparkSession, s: Settings, full_refresh: bool = False) -> dict:
+    """Load new Bronze rows into Silver. Returns row counts for this run.
+
+    The watermark is the latest _ingested_at already in Silver, read from the
+    Silver tables themselves, so there is no separate state to get out of step.
+    """
+    from delta.tables import DeltaTable
+    from pyspark.sql import functions as F
+
+    bronze = spark.table(s.table("bronze", "sales_raw"))
+    names = {t: s.table("silver", t) for t in SILVER_TABLES}
+    first_load = full_refresh or not all(spark.catalog.tableExists(n) for n in names.values())
+
+    if first_load:
+        res = T.build_silver(bronze)
+        write_table(res.lines, s, "silver.sales_lines")
+        write_table(res.quarantine, s, "silver.quarantine")
+        write_table(res.duplicates, s, "silver.duplicates")
+        return {"mode": "full", "bronze_rows": bronze.count()}
+
+    silver = {t: spark.table(n) for t, n in names.items()}
+    watermark = (
+        silver["sales_lines"].select("_ingested_at")
+        .unionByName(silver["quarantine"].select("_ingested_at"))
+        .unionByName(silver["duplicates"].select("_ingested_at"))
+        .agg(F.max("_ingested_at")).first()[0]
+    )
+    batch = bronze.filter(F.col("_ingested_at") > F.lit(watermark)) if watermark else bronze
+    n_new = batch.count()
+    if n_new == 0:
+        return {"mode": "incremental", "bronze_rows": 0}
+
+    existing = silver["sales_lines"].select("line_key", "_source_file").unionByName(
+        silver["quarantine"].select("line_key", "_source_file")
+    )
+    res = T.build_silver(batch, existing)
+    (
+        DeltaTable.forName(spark, names["sales_lines"]).alias("t")
+        .merge(res.lines.alias("s"), "t.line_key = s.line_key")
+        .whenNotMatchedInsertAll()
+        .execute()
+    )
+    write_table(res.quarantine, s, "silver.quarantine", mode="append")
+    write_table(res.duplicates, s, "silver.duplicates", mode="append")
+    return {"mode": "incremental", "bronze_rows": n_new}
 
 
 def build_gold_tables(spark: SparkSession, s: Settings) -> None:
@@ -93,6 +138,19 @@ def build_gold_tables(spark: SparkSession, s: Settings) -> None:
 
 
 # ---------------------------------------------------------------- Quality and docs
+
+def count_source_rows(spark: SparkSession, s: Settings) -> int:
+    """Rows in the legacy files themselves: all lines minus one header per file.
+    Descriptions in this data never contain line breaks, so a line is a row."""
+    from pyspark.sql import functions as F
+
+    text = (
+        spark.read.option("recursiveFileLookup", "true").option("pathGlobFilter", "*.csv")
+        .text(s.landing_path).select(F.col("_metadata.file_path").alias("f"))
+    )
+    agg = text.agg(F.count("*").alias("lines"), F.countDistinct("f").alias("files")).first()
+    return agg["lines"] - agg["files"]
+
 
 def check_quality(spark: SparkSession, s: Settings, run_id: str, source_rows: int | None = None) -> list[CheckResult]:
     t = spark.table

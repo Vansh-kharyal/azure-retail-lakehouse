@@ -34,9 +34,17 @@ Databricks reads the lake through an Access Connector (an Azure managed identity
 
 Column names, types and row counts on the Confluence page are read from the tables after each run, so they cannot drift. People write only the descriptions, which live next to the code in `catalog_docs.py`, so a pull request that adds a column can add its description in the same change.
 
-## 9. Single-node job cluster
+## 9. Serverless jobs compute
 
-The pipeline runs on one 4-core machine created for the run and removed after it. That fits an Azure for Students core quota and costs cents per run. For larger data, the same job definition takes `num_workers > 0`.
+The job first used a single-node classic cluster (one 4-core VM). On an Azure for Students subscription that failed: the subscription has a 4 to 6 core quota, only a few allowed regions, and the in-quota VM sizes were out of stock in the only allowed regions that offer Databricks (`CLOUD_PROVIDER_RESOURCE_STOCKOUT`). Serverless jobs compute runs on capacity Databricks manages, starts in seconds instead of about five minutes, and bills only while a task runs, so it suits a small daily pipeline better anyway. To use a classic cluster instead, add a `job_clusters` block to `databricks.yml` (for example `Standard_D4s_v3`, `num_workers: 0`) and point each task at it with `job_cluster_key`.
+
+## 10. Unity Catalog external locations, not storage mounts
+
+Many Databricks tutorials mount the lake with `dbutils.fs.mount` and an app registration secret kept in Key Vault. Databricks now discourages mounts: every user of the workspace sees the mount, access is not governed per table, and the secret has to be rotated. Here Unity Catalog reaches the lake through an Access Connector (a managed identity) and external locations, so permissions are granted per catalog, schema and table, and there is no secret to leak.
+
+## 11. Event-driven trigger, not an ADF master pipeline
+
+A common pattern is a Data Factory "master" pipeline that copies files and then calls each Databricks notebook in turn on a schedule. This project lets Data Factory do only the copy, and the Databricks job starts itself when files land (file-arrival trigger). Each tool does one job, the transformation logic and its schedule live in the same repo, and nothing runs when no new data arrives. The trade-off is that the run history is split across two tools; with a larger team I would add a Databricks Job activity at the end of the ADF pipeline so one place shows the whole chain.
 
 ## Next steps
 

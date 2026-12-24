@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from pyspark.sql import functions as F
+
 from retail_lakehouse import transforms as T
 
 
@@ -73,3 +75,31 @@ def test_cohort_retention(bronze):
     # 13047 first bought in Dec 2010 and again in Jan 2011; 17850 only in Dec 2010.
     assert rows[("2010-12-01", 0)] == 1.0
     assert rows[("2010-12-01", 1)] == 0.5
+
+
+def test_incremental_load_matches_full_load(bronze):
+    """Loading the two extracts in separate runs gives the same result as one
+    full load, and the overlap is still caught across runs."""
+    from conftest import A, B
+
+    full = T.build_silver(bronze)
+    run1 = T.build_silver(bronze.filter(F.col("_source_file") == A))
+    existing = run1.lines.select("line_key", "_source_file").unionByName(run1.quarantine.select("line_key", "_source_file"))
+    run2 = T.build_silver(bronze.filter(F.col("_source_file") == B), existing)
+
+    assert run1.lines.count() + run2.lines.count() == full.lines.count()
+    assert run1.quarantine.count() + run2.quarantine.count() == full.quarantine.count()
+    dups = run1.duplicates.unionByName(run2.duplicates)
+    assert as_dict(dups.groupBy("duplicate_type").count(), "duplicate_type", "count") == {
+        "overlap_between_extracts": 1,
+        "repeated_in_same_file": 1,
+    }
+    keys = run1.lines.unionByName(run2.lines).select("line_key")
+    assert keys.distinct().count() == keys.count()
+
+
+def test_partial_month_is_only_the_last_month(bronze):
+    fact = T.fact_sales(T.build_silver(bronze).lines)
+    flags = {str(r.month): r.is_partial_month for r in T.mart_monthly_revenue(fact).collect()}
+    assert flags["2010-12-01"] is False      # ends early but is not the last month
+    assert flags["2011-02-01"] is True       # last month, data stops on the 10th

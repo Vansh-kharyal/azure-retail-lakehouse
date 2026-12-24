@@ -44,6 +44,7 @@ COLUMN_DOCS = {
     "line_amount": "quantity x unit_price, in GBP.",
     "quarantine_reason": "The first rule the row broke.",
     "duplicate_type": "overlap_between_extracts or repeated_in_same_file.",
+    "line_key": "SHA-256 of all business columns. Same key = same line; used to dedupe and MERGE.",
     "_source_file": "Legacy file the row was loaded from.",
     "_ingested_at": "When the row was loaded into Bronze.",
     "date_key": "Date as a number, yyyyMMdd. Links the fact table to dim_date.",

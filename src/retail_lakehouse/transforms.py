@@ -99,28 +99,49 @@ def quarantine_reason(df: DataFrame) -> DataFrame:
     )
 
 
-def build_silver(bronze: DataFrame) -> SilverResult:
-    typed = add_line_type(standardize(bronze))
+KEY_COLUMNS = ["invoice", "stock_code", "description", "quantity", "invoice_ts", "unit_price", "customer_id", "country"]
 
-    # Exact repeats: same values in every business column. Keep the first one
-    # loaded and say whether the repeat came from the overlap between the two
-    # legacy extracts or was repeated inside one file.
-    key = ["invoice", "stock_code", "description", "quantity", "invoice_ts", "unit_price", "customer_id", "country"]
-    w = Window.partitionBy(*key).orderBy("_source_file", "_ingested_at")
-    ranked = (
-        typed.withColumn("_rn", F.row_number().over(w))
-        .withColumn("_kept_from", F.first("_source_file").over(w))
-    )
+
+def add_line_key(df: DataFrame) -> DataFrame:
+    """One hash per distinct line. Two rows with the same value in every
+    business column get the same key; nulls are made explicit so they compare."""
+    parts = [F.coalesce(F.col(c).cast("string"), F.lit("<null>")) for c in KEY_COLUMNS]
+    return df.withColumn("line_key", F.sha2(F.concat_ws("||", *parts), 256))
+
+
+def build_silver(bronze: DataFrame, existing: DataFrame | None = None) -> SilverResult:
+    """Split Bronze rows into clean lines, quarantine and duplicates.
+
+    `existing` holds (line_key, _source_file) for every line already in Silver
+    (clean or quarantined). Rows matching it are duplicates of earlier loads,
+    which is how the overlap between the two legacy extracts is caught even
+    when the extracts arrive in different runs. Leave it out for a full load.
+    """
+    typed = add_line_key(add_line_type(standardize(bronze)))
+
+    def dup_type(this_file, kept_file):
+        return F.when(this_file == kept_file, "repeated_in_same_file").otherwise("overlap_between_extracts")
+
+    # Repeats inside this batch: keep the first one loaded.
+    w = Window.partitionBy("line_key").orderBy("_source_file", "_ingested_at")
+    ranked = typed.withColumn("_rn", F.row_number().over(w)).withColumn("_kept_from", F.first("_source_file").over(w))
     duplicates = (
         ranked.filter("_rn > 1")
-        .withColumn(
-            "duplicate_type",
-            F.when(F.col("_source_file") == F.col("_kept_from"), "repeated_in_same_file")
-            .otherwise("overlap_between_extracts"),
-        )
+        .withColumn("duplicate_type", dup_type(F.col("_source_file"), F.col("_kept_from")))
         .drop("_rn", "_kept_from")
     )
     unique = ranked.filter("_rn = 1").drop("_rn", "_kept_from")
+
+    # Repeats of lines loaded in earlier runs.
+    if existing is not None:
+        prior = existing.select("line_key", F.col("_source_file").alias("_kept_from")).dropDuplicates(["line_key"])
+        seen = (
+            unique.join(prior, "line_key")
+            .withColumn("duplicate_type", dup_type(F.col("_source_file"), F.col("_kept_from")))
+            .drop("_kept_from")
+        )
+        duplicates = duplicates.unionByName(seen)
+        unique = unique.join(prior.select("line_key"), "line_key", "left_anti")
 
     checked = quarantine_reason(unique)
     quarantine = checked.filter(F.col("quarantine_reason").isNotNull())
@@ -226,12 +247,15 @@ def mart_monthly_revenue(fact: DataFrame) -> DataFrame:
             F.max("invoice_ts").alias("_last_ts"),
         )
     )
+    # Only the last month in the data can be cut short. Earlier months that end
+    # early (the shop closes over Christmas) are complete.
+    final_month = m.agg(F.max("month").alias("_final")).first()["_final"]
     last_day = F.last_day("month")
     return (
         m.withColumn("net_product_revenue", F.col("gross_sales") + F.col("cancellations"))
         .withColumn("avg_order_value", F.round(F.try_divide(F.col("gross_sales"), F.col("orders")), 2))
         .withColumn("cancellation_rate", F.round(F.try_divide(-F.col("cancellations"), F.col("gross_sales")), 4))
-        .withColumn("is_partial_month", F.to_date("_last_ts") < F.date_sub(last_day, 2))
+        .withColumn("is_partial_month", (F.col("month") == F.lit(final_month)) & (F.to_date("_last_ts") < F.date_sub(last_day, 2)))
         .drop("_last_ts")
         .orderBy("month")
     )

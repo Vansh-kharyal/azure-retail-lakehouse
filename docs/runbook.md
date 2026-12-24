@@ -1,12 +1,12 @@
 # Runbook: deploy and run on Azure
 
-About 30 minutes the first time. Needs an Azure subscription (Azure for Students works), an Atlassian Cloud site, the Azure CLI and the Databricks CLI.
+About 30 minutes the first time. Needs an Azure subscription (Azure for Students works; it limits you to a few regions, check `az policy assignment list`, this project uses northcentralus), an Atlassian Cloud site, the Azure CLI and the Databricks CLI.
 
 ## 1. Create the Azure resources
 
 ```powershell
 az login
-az group create -n rg-retail-lakehouse -l canadacentral
+az group create -n rg-retail-lakehouse -l northcentralus
 az deployment group create -g rg-retail-lakehouse -f infra/main.bicep `
   -p prefix=retail alertEmail=<your email>
 ```
