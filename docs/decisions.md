@@ -62,6 +62,14 @@ The source system records prices in pounds sterling, and the reports are for a C
 
 Alternatives considered: one rate for the whole period (simpler, but £1 moved between C$1.53 and C$1.71 over these two years, so totals would be off by several percent), and today's rate (makes the numbers look bigger, but does not reflect what the money was worth at the time). Two new checks guard this: every line must have a rate (`fx:every_line_has_cad`), and the monthly CAD mart must add up to the fact table (`reconcile:monthly_revenue_cad`).
 
+## 14. Finding: fee reversals were counted as lost product sales (fixed)
+
+**What I saw.** While looking for what drives cancellations, the largest "cancellations" were not products at all: manual entries (`M`), Amazon fees and bank charges on credit notes (invoices starting with C).
+
+**Cause.** A line was labelled a cancellation whenever its invoice started with C, before checking whether its stock code was a product. So 1,190 reversed fees worth C$1.18M were subtracted from product revenue.
+
+**Effect of the fix (full rebuild on Azure).** Product cancellations fell from C$2.32M to C$1.14M, so the cancellation rate had been overstated by more than 2x (2010: 6.5% to 2.5%; 2011: 8.6% to 4.8%). Net product revenue rose by C$1.18M (4%) to C$30.2M. The fee reversals now sit in `other_charges`, next to the fees they correct. A unit test pins the rule.
+
 ## Next steps
 
 - A monthly revenue forecast mart (the author has built SARIMA forecasts before; see the portfolio).
