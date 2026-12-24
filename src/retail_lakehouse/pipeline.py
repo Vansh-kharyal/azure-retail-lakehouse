@@ -177,7 +177,39 @@ def check_quality(spark: SparkSession, s: Settings, run_id: str, source_rows: in
     gold = {name: t(s.table("gold", name)) for name in GOLD_TABLES}
     results = run_checks(t(s.table("bronze", "sales_raw")), silver, gold, source_rows)
     write_table(to_dataframe(spark, results, run_id), s, "ops.dq_results", mode="append")
+    create_reporting_views(spark, s)
     return results
+
+
+# ---------------------------------------------------------------- Reporting views
+
+# Views that BI tools (Power BI, the CSV export) read as they are, so the shaping logic lives
+# in the lakehouse once instead of being copied into each report. {gold} and {ops} are schemas.
+REPORTING_VIEWS = {
+    "gold.bi_sales_daily": """
+        SELECT CAST(invoice_ts AS DATE) AS sale_date, country, line_type,
+               COUNT(DISTINCT invoice) AS invoices,
+               COUNT(DISTINCT customer_id) AS customers,
+               SUM(quantity) AS units,
+               CAST(SUM(line_amount_cad) AS DECIMAL(18,2)) AS amount_cad
+        FROM {gold}.fact_sales
+        GROUP BY CAST(invoice_ts AS DATE), country, line_type""",
+    "gold.bi_customer_rfm": """
+        SELECT r.*, c.country, c.cohort_month
+        FROM {gold}.mart_customer_rfm r JOIN {gold}.dim_customer c USING (customer_id)""",
+    "ops.bi_quality_latest": """
+        SELECT run_id, `check` AS check_name, `table` AS table_name, severity, passed,
+               description, observed, expected, checked_at
+        FROM {ops}.dq_results
+        WHERE run_id = (SELECT max_by(run_id, checked_at) FROM {ops}.dq_results)""",
+}
+
+
+def create_reporting_views(spark: SparkSession, s: Settings) -> None:
+    for name, sql in REPORTING_VIEWS.items():
+        layer, view = name.split(".")
+        body = sql.format(gold=s.schema("gold"), ops=s.schema("ops"))
+        spark.sql(f"CREATE OR REPLACE VIEW {s.table(layer, view)} AS {body}")
 
 
 def summarize(spark: SparkSession, s: Settings, run_id: str, results: list[CheckResult], environment: str) -> RunSummary:

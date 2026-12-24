@@ -1,9 +1,13 @@
 """Write the Power BI project (PBIP) for the retail lakehouse report.
 
-The project reads the CSV files that scripts/export_powerbi_data.ps1 writes to
-powerbi/data, so it opens in Power BI Desktop without a Databricks sign-in.
+By default the report reads the Gold tables and reporting views live from the
+Databricks SQL warehouse (Power BI asks for a Microsoft sign-in once), so Refresh
+always shows the latest pipeline run. With --source csv it reads the files that
+scripts/export_powerbi_data.ps1 writes to powerbi/data instead, for use without
+Databricks access.
 
-    python scripts/build_powerbi_project.py [--data-folder C:\\path\\to\\powerbi\\data]
+    python scripts/build_powerbi_project.py
+    python scripts/build_powerbi_project.py --source csv [--data-folder C:\\path\\to\\powerbi\\data]
 
 Output: powerbi/RetailLakehouse.pbip plus its .SemanticModel and .Report folders.
 Everything is generated, so change this script, not the files it writes.
@@ -28,6 +32,21 @@ CAD = r"\C\A\D \$#,0"
 CADM = r"\C\A\D \$#,0.0"  # big money: cards and charts add the M themselves (auto display units), e.g. CAD $30.2M
 PCT = "0.0%"
 CUSTOM_THEME = "RetailLakehouseTheme.json"
+# Live source: the workspace and SQL warehouse the pipeline publishes to.
+DATABRICKS_HOST = "adb-7405610733977217.17.azuredatabricks.net"
+DATABRICKS_HTTP_PATH = "/sql/1.0/warehouses/ed177bcd711b0377"
+DATABRICKS_CATALOG = "retail"
+# Lakehouse object behind each CSV export (same names in both modes).
+SOURCE_OBJECTS = {
+    "sales_daily.csv": ("gold", "bi_sales_daily"),
+    "monthly_revenue.csv": ("gold", "mart_monthly_revenue"),
+    "revenue_forecast.csv": ("gold", "mart_revenue_forecast"),
+    "customer_rfm.csv": ("gold", "bi_customer_rfm"),
+    "cohort_retention.csv": ("gold", "mart_cohort_retention"),
+    "product_performance.csv": ("gold", "mart_product_performance"),
+    "quality_checks.csv": ("ops", "bi_quality_latest"),
+}
+SOURCE = "databricks"  # set from --source in main()
 CUSTOM_THEME_VERSION = {"visual": "2.1.0", "report": "2.1.0", "page": "2.0.0"}
 
 # Palette: navy for actuals, teal for the second series, greys for context.
@@ -383,14 +402,32 @@ def m_query(t: dict) -> str:
     renames = ", ".join(f'{{"{src}", "{disp}"}}' for disp, src, *_ in t["columns"])
     types = ", ".join(f'{{"{disp}", {mt}}}' for disp, _src, _tt, mt, _f in t["columns"])
     keep = ", ".join(f'"{src}"' for _disp, src, *_ in t["columns"])
-    lines = [
-        "let",
-        f'    Source = Csv.Document(File.Contents(DataFolder & "\\{t["csv"]}"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),',
-        "    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),",
-        # Keep only the declared columns, so an extra column in the CSV never loads as untyped text.
-        f"    Kept = Table.SelectColumns(Promoted, {{{keep}}}),",
-        '    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),',
-        f"    Renamed = Table.RenameColumns(Blanks, {{{renames}}}),",
+    if SOURCE == "databricks":
+        schema, obj = SOURCE_OBJECTS[t["csv"]]
+        # Dates and timestamps can arrive with a time zone; keep them in UTC, as the pipeline writes them.
+        when = [src for _d, src, _t, mt, _f in t["columns"] if mt in ("type date", "type datetime")]
+        utc = ", ".join(f'{{"{src}", each if _ is datetimezone then DateTimeZone.RemoveZone(DateTimeZone.ToUtc(_)) else _}}'
+                        for src in when)
+        lines = [
+            "let",
+            "    Source = Databricks.Catalogs(DatabricksHost, DatabricksHttpPath, [Catalog = null, Database = null, EnableAutomaticProxyDiscovery = null]),",
+            '    Lakehouse = Source{[Name = CatalogName, Kind = "Database"]}[Data],',
+            f'    Data = Lakehouse{{[Name = "{schema}", Kind = "Schema"]}}[Data]{{[Name = "{obj}"]}}[Data],',
+            f"    Kept = Table.SelectColumns(Data, {{{keep}}}),",
+            f"    Utc = Table.TransformColumns(Kept, {{{utc}}}),",
+            f"    Renamed = Table.RenameColumns(Utc, {{{renames}}}),",
+        ]
+    else:
+        lines = [
+            "let",
+            f'    Source = Csv.Document(File.Contents(DataFolder & "\\{t["csv"]}"), [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]),',
+            "    Promoted = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),",
+            # Keep only the declared columns, so an extra column in the CSV never loads as untyped text.
+            f"    Kept = Table.SelectColumns(Promoted, {{{keep}}}),",
+            '    Blanks = Table.TransformColumns(Kept, {}, each if _ = "" then null else _),',
+            f"    Renamed = Table.RenameColumns(Blanks, {{{renames}}}),",
+        ]
+    lines += [
         f'    Typed = Table.TransformColumnTypes(Renamed, {{{types}}}, "en-US")',
         "in",
         "    Typed",
@@ -506,6 +543,17 @@ table Date
 """
 
 
+def parameters(data_folder: str) -> list[tuple[str, str, str]]:
+    """Power Query parameters (name, value, description); change them under Transform data > Edit parameters."""
+    if SOURCE == "databricks":
+        return [
+            ("DatabricksHost", DATABRICKS_HOST, "Azure Databricks workspace host name."),
+            ("DatabricksHttpPath", DATABRICKS_HTTP_PATH, "HTTP path of the SQL warehouse that serves the Gold tables."),
+            ("CatalogName", DATABRICKS_CATALOG, "Unity Catalog catalog the pipeline writes to."),
+        ]
+    return [("DataFolder", data_folder, "Folder that holds the CSV exports (powerbi/data in the repo).")]
+
+
 def build_model(data_folder: str) -> None:
     sm = OUT / f"{NAME}.SemanticModel"
     write_json(sm / "definition.pbism", {
@@ -520,11 +568,12 @@ def build_model(data_folder: str) -> None:
           "model Model\n\tculture: en-US\n\tdefaultPowerBIDataSourceVersion: powerBI_V3\n"
           "\tdiscourageImplicitMeasures\n\n"
           # Auto date/time off: the model has its own Date table, so the hidden per-column date tables are clutter.
-          "\tannotation __PBI_TimeIntelligenceEnabled = 0\n\n" + refs + "\nref expression DataFolder\n")
-    folder = data_folder.replace('"', '""')
-    write(d / "expressions.tmdl",
-          "/// Folder that holds the CSV exports (powerbi/data in the repo). Change it under Transform data > Edit parameters.\n"
-          f'expression DataFolder = "{folder}" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]\n')
+          "\tannotation __PBI_TimeIntelligenceEnabled = 0\n\n" + refs + "\n"
+          + "".join(f"ref expression {n}\n" for n, *_ in parameters(data_folder)))
+    write(d / "expressions.tmdl", "\n".join(
+        f"/// {doc}\n"
+        f'expression {n} = "{v.replace(chr(34), chr(34) * 2)}" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]\n'
+        for n, v, doc in parameters(data_folder)))
     write(d / "relationships.tmdl",
           f"relationship {hex_id('rel', 'daily-date')}\n"
           "\tfromColumn: 'Daily Sales'.'Sale Date'\n\ttoColumn: Date.Date\n")
@@ -892,9 +941,13 @@ def build_report() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--source", choices=["databricks", "csv"], default="databricks",
+                    help="databricks: live from the SQL warehouse (default); csv: the exported files")
     ap.add_argument("--data-folder", default=str(OUT / "data"),
-                    help="Absolute path of the CSV folder (default: powerbi/data in this repo)")
+                    help="With --source csv: absolute path of the CSV folder (default: powerbi/data in this repo)")
     args = ap.parse_args()
+    global SOURCE
+    SOURCE = args.source
     for sub in (f"{NAME}.SemanticModel", f"{NAME}.Report"):
         target = OUT / sub
         if target.exists():

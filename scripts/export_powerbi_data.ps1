@@ -1,4 +1,7 @@
-# Exports the Gold tables the Power BI report uses to CSV files in powerbi/data.
+# Exports the Gold tables and reporting views the Power BI report uses to CSV files in powerbi/data,
+# for opening the report without Databricks access (build it with --source csv).
+# The views (gold.bi_*, ops.bi_quality_latest) are created by the pipeline, so the report and
+# this export read exactly the same data.
 # Run from the repo root after a pipeline run:  pwsh scripts/export_powerbi_data.ps1
 # Needs the Databricks CLI signed in (profile "retail" by default) and a SQL warehouse id.
 param(
@@ -16,24 +19,11 @@ $exports = [ordered]@{
     "monthly_revenue"     = "SELECT * FROM $Catalog.gold.mart_monthly_revenue ORDER BY month"
     "revenue_forecast"    = "SELECT * FROM $Catalog.gold.mart_revenue_forecast ORDER BY month"
     "cohort_retention"    = "SELECT * FROM $Catalog.gold.mart_cohort_retention ORDER BY cohort_month, months_since_first"
-    "customer_rfm"        = "SELECT r.*, c.country, c.cohort_month FROM $Catalog.gold.mart_customer_rfm r JOIN $Catalog.gold.dim_customer c USING (customer_id)"
+    "customer_rfm"        = "SELECT * FROM $Catalog.gold.bi_customer_rfm"
     "product_performance" = "SELECT * FROM $Catalog.gold.mart_product_performance ORDER BY revenue_rank"
-    "sales_daily"         = @"
-SELECT CAST(invoice_ts AS DATE) AS sale_date, country, line_type,
-       COUNT(DISTINCT invoice) AS invoices,
-       COUNT(DISTINCT customer_id) AS customers,
-       SUM(quantity) AS units,
-       CAST(SUM(line_amount_cad) AS DECIMAL(18,2)) AS amount_cad
-FROM $Catalog.gold.fact_sales
-GROUP BY 1, 2, 3
-ORDER BY 1, 2, 3
-"@
-    "quality_checks"      = @"
-SELECT run_id, ``check`` AS check_name, ``table`` AS table_name, severity, passed, description, observed, expected, date_format(checked_at, "yyyy-MM-dd HH:mm:ss") AS checked_at
-FROM $Catalog.ops.dq_results
-WHERE run_id = (SELECT max_by(run_id, checked_at) FROM $Catalog.ops.dq_results)
-ORDER BY severity, check_name
-"@
+    "sales_daily"         = "SELECT * FROM $Catalog.gold.bi_sales_daily ORDER BY sale_date, country, line_type"
+    # checked_at as plain text, so the CSV parses the same way in any locale.
+    "quality_checks"      = "SELECT * EXCEPT (checked_at), date_format(checked_at, 'yyyy-MM-dd HH:mm:ss') AS checked_at FROM $Catalog.ops.bi_quality_latest ORDER BY severity, check_name"
 }
 
 function Invoke-Sql([string]$sql) {
