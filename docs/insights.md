@@ -66,7 +66,7 @@ The raw data suggested cancellations were getting worse (2.5% of sales in 2010, 
 
 Together they are 34% of all cancellation value. They look like keying mistakes: the order was entered and reversed within minutes. Without them the rate is 2.5% in 2010 and 2.3% in 2011, so cancellations are flat.
 
-The pipeline now flags any single sale line over £25,000 for a person to review (`outlier:sale_line_over_25k`, a warning that does not block the run). Three lines in this data trip it, and each was reversed within 16 minutes.
+The pipeline checks every single sale line over £25,000 (`outlier:sale_line_over_25k`, a warning that does not block the run). A line the same customer reversed for the exact amount within 24 hours counts as a corrected mistake; any other big line is flagged for a person to review. All three big lines in this data were reversed within 16 minutes, so none is open.
 
 An earlier version of this analysis counted refunded fees as cancellations, which made the rate look twice as high. That is written up in [decision 14](decisions.md).
 

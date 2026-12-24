@@ -70,7 +70,7 @@ Alternatives considered: one rate for the whole period (simpler, but £1 moved b
 
 **Effect of the fix (full rebuild on Azure).** Product cancellations fell from C$2.32M to C$1.14M, so the cancellation rate had been overstated by more than 2x (2010: 6.5% to 2.5%; 2011: 8.6% to 4.8%). Net product revenue rose by C$1.18M (4%) to C$30.2M. The fee reversals now sit in `other_charges`, next to the fees they correct. A unit test pins the rule.
 
-**Known limit.** Manual credit notes (`M`) are ambiguous: most correct fees, but one (C556445) reverses a C$62K product sale entered 3 minutes earlier (order 556444). Matching credits back to the sale they reverse would fix it; for one line it is documented, not engineered. The new `outlier:sale_line_over_25k` warning flags that sale for review.
+**Known limit.** Manual credit notes (`M`) are ambiguous: most correct fees, but one (C556445) reverses a C$62K product sale entered 3 minutes earlier (order 556444). Matching credits back to the sale they reverse would fix it; for one line it is documented, not engineered. The `outlier:sale_line_over_25k` check finds that sale, matches it to the credit that reversed it and reports it as corrected; the C$62K stays in product revenue, as documented here.
 
 ## 15. Forecast with "same month last year", not SARIMA
 

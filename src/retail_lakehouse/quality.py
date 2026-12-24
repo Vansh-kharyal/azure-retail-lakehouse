@@ -14,10 +14,13 @@ from decimal import Decimal
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-from .transforms import SilverResult
+from .transforms import GUEST, SilverResult
 
 # A single sale line above this is unusual enough for a person to check (warning only).
 BIG_SALE_LINE_GBP = 25000
+# A big line cancelled by the same customer for the exact amount within this window is an
+# order-entry mistake that was already corrected, so it is counted but not flagged.
+REVERSAL_WINDOW_HOURS = 24
 # Above this average monthly backtest error the forecast needs a rethink (warning only).
 MAX_FORECAST_MAPE = 0.20
 
@@ -35,6 +38,41 @@ class CheckResult:
 
 class DataQualityError(Exception):
     pass
+
+
+def big_sale_lines(fact: DataFrame) -> CheckResult:
+    """Flag single sale lines over BIG_SALE_LINE_GBP that are still on the books.
+
+    A big line counts as reversed when the same (known) customer has a negative line for
+    the exact opposite amount within REVERSAL_WINDOW_HOURS after it. In this data all three
+    big lines were reversed 3 to 16 minutes later, one of them by a manual credit note.
+    """
+    big = (fact.filter((F.col("line_type") == "sale") & (F.col("line_amount") > BIG_SALE_LINE_GBP))
+           .select("invoice", "stock_code", "customer_id", "invoice_ts", "line_amount"))
+    credits = fact.filter(F.col("line_amount") < 0).select(
+        F.col("customer_id").alias("_cust"), F.col("line_amount").alias("_amt"), F.col("invoice_ts").alias("_ts"))
+    matched = big.join(
+        credits,
+        (F.col("customer_id") == F.col("_cust")) & (F.col("customer_id") != GUEST)
+        & (F.abs(F.col("_amt") + F.col("line_amount")) < 0.01)
+        & (F.col("_ts") >= F.col("invoice_ts"))
+        & (F.col("_ts") <= F.col("invoice_ts") + F.expr(f"INTERVAL {REVERSAL_WINDOW_HOURS} HOURS")),
+        "left",
+    )
+    per_line = matched.groupBy("invoice", "stock_code", "invoice_ts", "line_amount").agg(
+        F.min((F.unix_timestamp("_ts") - F.unix_timestamp("invoice_ts")) / 60).alias("minutes"))
+    stats = per_line.agg(F.count("*").alias("n"), F.count("minutes").alias("reversed"),
+                         F.max("minutes").alias("slowest")).first()
+    n, reversed_, slowest = stats["n"], stats["reversed"], stats["slowest"]
+    still_open = n - reversed_
+    observed = f"{_fmt(still_open)} open"
+    if reversed_:
+        observed += f" ({_fmt(reversed_)} reversed within {slowest:.0f} minutes)"
+    return CheckResult("outlier:sale_line_over_25k", "gold.fact_sales", "warn", still_open == 0, observed, "0 open",
+                       f"Single sale lines over £{BIG_SALE_LINE_GBP:,} are rare and worth a human look before "
+                       f"month-end. Lines the same customer reversed for the exact amount within "
+                       f"{REVERSAL_WINDOW_HOURS} hours were order-entry mistakes already corrected, so they are "
+                       f"counted but not flagged.")
 
 
 def _fmt(n) -> str:
@@ -137,11 +175,7 @@ def run_checks(bronze: DataFrame, silver: SilverResult, gold: dict[str, DataFram
     f_net = fact.filter(F.col("line_type").isin("sale", "cancellation")).agg(F.sum("line_amount")).first()[0] or 0
     results.append(equals("reconcile:monthly_revenue", "gold.mart_monthly_revenue", m, f_net,
                           "Monthly revenue mart adds up to the fact table.", tolerance=0.005))
-    big = fact.filter((F.col("line_type") == "sale") & (F.col("line_amount") > BIG_SALE_LINE_GBP)).count()
-    results.append(CheckResult("outlier:sale_line_over_25k", "gold.fact_sales", "warn", big == 0,
-                               _fmt(big) + " lines", "0 lines",
-                               "Single sale lines over £25,000 are rare and worth a human look before month-end: "
-                               "in this data every one was an order-entry mistake reversed within minutes."))
+    results.append(big_sale_lines(fact))
     if "mart_revenue_forecast" in gold:
         mape = gold["mart_revenue_forecast"].agg(F.max("backtest_mape")).first()[0]
         ok = mape is not None and mape <= MAX_FORECAST_MAPE

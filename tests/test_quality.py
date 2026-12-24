@@ -72,3 +72,26 @@ def test_very_large_sale_line_is_flagged_but_does_not_block(bronze, spark):
     gold["fact_sales"] = big
     flagged = {r.check: r for r in run_checks(bronze, silver, gold)}["outlier:sale_line_over_25k"]
     assert not flagged.passed and flagged.severity == "warn"
+    assert flagged.observed == "1 open"
+
+
+def test_big_sale_line_reversed_soon_after_is_not_flagged(bronze):
+    from pyspark.sql import functions as F
+
+    from retail_lakehouse.quality import big_sale_lines
+    silver = T.build_silver(bronze)
+    fact = T.fact_sales(silver.lines)
+    is_sale = (F.col("invoice") == "1002") & (F.col("stock_code") == "85123A")
+    sale_ts = fact.filter(is_sale).first()["invoice_ts"]
+    big = fact.withColumn("line_amount", F.when(is_sale, F.lit(30000).cast("decimal(18,3)")).otherwise(F.col("line_amount")))
+    # Same customer credits the exact amount 10 minutes later: an entry mistake already corrected.
+    reversed_ = big.withColumn("line_amount", F.when(F.col("invoice") == "C1005", F.lit(-30000).cast("decimal(18,3)"))
+                               .otherwise(F.col("line_amount"))) \
+                   .withColumn("invoice_ts", F.when(F.col("invoice") == "C1005", F.lit(sale_ts) + F.expr("INTERVAL 10 MINUTES"))
+                               .otherwise(F.col("invoice_ts")))
+    result = big_sale_lines(reversed_)
+    assert result.passed and result.observed == "0 open (1 reversed within 10 minutes)"
+    # The real credit came five days later, outside the window, so the line stays open.
+    late = big.withColumn("line_amount", F.when(F.col("invoice") == "C1005", F.lit(-30000).cast("decimal(18,3)"))
+                          .otherwise(F.col("line_amount")))
+    assert not big_sale_lines(late).passed
